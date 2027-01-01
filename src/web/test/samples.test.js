@@ -1,0 +1,252 @@
+// 예시 문서를 분석하고 저장해, 전에 있었던 오류가 다시 생기지 않는지 확인한다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import * as mupdf from 'mupdf';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { analyzeLayout, extractPageItems, guessLanguage, openPdfJsDocument } from '../src/analyzer.js';
+import { compileWithMupdfWasm } from '../src/compiler.js';
+
+async function load(name) {
+  const bytes = new Uint8Array(await readFile(new URL(`../public/samples/${name}.pdf`, import.meta.url)));
+  const pdf = await openPdfJsDocument(pdfjsLib, bytes, { verbosity: 0 });
+  const analyses = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const data = await extractPageItems(await pdf.getPage(n), pdfjsLib);
+    analyses.push(analyzeLayout(data));
+  }
+  await pdf.destroy();
+  return { bytes, analyses };
+}
+
+const lines = (a) => a.cleanLogical.filter((n) => n.role !== 'Artifact').map((n) => n.str);
+
+function assertInOrder(actual, expected) {
+  let from = 0;
+  for (const s of expected) {
+    const at = actual.indexOf(s, from);
+    assert.notEqual(at, -1, `"${s}"이(가) 제자리에 없습니다`);
+    from = at + 1;
+  }
+}
+
+function render(bytes) {
+  const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
+  const pages = [];
+  for (let i = 0; i < doc.countPages(); i++) {
+    const pix = doc.loadPage(i).toPixmap(mupdf.Matrix.scale(2, 2), mupdf.ColorSpace.DeviceRGB, false, true);
+    pages.push(Buffer.from(pix.getPixels()));
+  }
+  return pages;
+}
+
+// 태그 구조를 [역할, 대체 텍스트] 목록으로 편다
+function tags(bytes) {
+  const doc = mupdf.PDFDocument.openDocument(bytes, 'application/pdf');
+  const out = [];
+  const walk = (el) => {
+    if (!el.isDictionary() || !el.get('S').isName()) return;
+    const alt = el.get('Alt');
+    out.push([el.get('S').asName(), alt.isString() ? alt.asString() : null]);
+    const kids = el.get('K');
+    if (kids.isArray()) for (let i = 0; i < kids.length; i++) walk(kids.get(i));
+    else walk(kids);
+  };
+  walk(doc.getTrailer().get('Root').get('StructTreeRoot').get('K'));
+  return out;
+}
+const count = (list, role) => list.filter(([r]) => r === role).length;
+
+test('복지관 안내문: 본문을 먼저, 사이드바를 나중에 읽는다', async () => {
+  const { analyses } = await load('welfare-programs');
+  assertInOrder(lines(analyses[0]), ['봄 학기 프로그램 안내', '스마트폰 음성 기능 배우기', '비용과 문의', '신청 기간', '찾아오는 길']);
+});
+
+test('마을 소식지: 나란한 3단 기사를 표로 착각하지 않는다', async () => {
+  const { analyses } = await load('town-newsletter');
+  assert.equal(analyses[0].kind, 'prose-columns');
+  assertInOrder(lines(analyses[0]), ['횡단보도에 소리가 생겼어요', '쓰레기 배출 요일 변경', '작은도서관이 넓어졌습니다', '4월 주민회의', '무료 법률 상담', '텃밭 이웃을 찾습니다']);
+});
+
+test('띄어쓰기를 잃지 않는다', async () => {
+  const { analyses } = await load('town-newsletter');
+  assert.ok(lines(analyses[0]).includes('마음에 드는 꽃을 찾을 수'));
+});
+
+test('예방접종 안내: 폭이 비슷한 두 단은 왼쪽부터 읽는다', async () => {
+  const { analyses } = await load('vaccination-notice');
+  assertInOrder(lines(analyses[0]), ['누가 맞나요', '거동이 불편하다면', '맞기 전에 꼭 말해 주세요', '더 궁금하다면']);
+});
+
+test('예방접종 안내: 일정표를 반으로 나누지 않고 머리글을 찾는다', async () => {
+  const { analyses } = await load('vaccination-notice');
+  const rows = analyses[1].cleanLogical.filter((n) => n.isTableRow);
+  assert.equal(rows.length, 12);
+  assert.deepEqual(rows[0].cells, ['날짜', '요일', '장소', '시간', '대상', '정원']);
+  assert.ok(rows[0].isHeaderRow);
+  assert.ok(rows.every((r) => r.cells.length === 6));
+});
+
+test('없는 이미지 설명을 지어내지 않는다', async () => {
+  for (const name of ['welfare-programs', 'town-newsletter', 'vaccination-notice']) {
+    const { bytes, analyses } = await load(name);
+    const figures = analyses.flatMap((a) => a.cleanLogical).filter((n) => n.role === 'Figure');
+    assert.ok(figures.every((f) => f.alt === ''), name);
+    const saved = tags(compileWithMupdfWasm(bytes, { title: name, analyses }).bytes).filter(([r]) => r === 'Figure');
+    assert.ok(saved.every(([, alt]) => alt === '설명이 없는 이미지'), name);
+  }
+});
+
+test('직접 쓴 이미지 설명이 저장된다', async () => {
+  const { bytes, analyses } = await load('welfare-programs');
+  analyses[0].cleanLogical.find((n) => n.role === 'Figure').alt = '가온역에서 복지관까지 가는 약도';
+  const saved = tags(compileWithMupdfWasm(bytes, { title: 't', analyses }).bytes);
+  assert.ok(saved.some(([r, alt]) => r === 'Figure' && alt === '가온역에서 복지관까지 가는 약도'));
+});
+
+test('저장해도 모든 쪽의 겉모습이 한 픽셀도 바뀌지 않는다', async () => {
+  for (const name of ['welfare-programs', 'town-newsletter', 'vaccination-notice']) {
+    const { bytes, analyses } = await load(name);
+    const result = compileWithMupdfWasm(bytes, { title: name, analyses });
+    assert.equal(result.mode, 'pure-vector', name);
+    const before = render(bytes);
+    const after = render(result.bytes);
+    assert.equal(after.length, before.length);
+    before.forEach((p, i) => assert.ok(p.equals(after[i]), `${name} ${i + 1}쪽`));
+  }
+});
+
+test('일정표는 표 태그로 저장된다', async () => {
+  const { bytes, analyses } = await load('vaccination-notice');
+  const t = tags(compileWithMupdfWasm(bytes, { title: 't', analyses }).bytes);
+  assert.deepEqual(['Table', 'TR', 'TH', 'TD'].map((r) => count(t, r)), [1, 12, 6, 66]);
+});
+
+test('읽어야 할 글자를 태그에 잇지 못하면 그림 방식으로 넘긴다', async () => {
+  const { bytes, analyses } = await load('welfare-programs');
+  analyses[0].cleanLogical.splice(3, 1); // 한 줄이 목록에서 빠진 상황
+  assert.equal(compileWithMupdfWasm(bytes, { title: 't', analyses }).mode, 'dual-layer-cjk');
+});
+
+test('고친 글은 태그에, 추가한 줄은 읽히는 글자로 들어가고 겉모습은 그대로다', async () => {
+  const { bytes, analyses } = await load('welfare-programs');
+  const list = analyses[0].cleanLogical;
+  const heading = list.find((n) => n.str === '스마트폰 음성 기능 배우기');
+  heading.readAs = '휴대전화 음성 기능 배우기';
+  list.splice(list.indexOf(heading) + 1, 0, {
+    id: 'added_1', added: true, role: 'P', str: '', readAs: '큰 글자 교재를 드립니다.', alt: '',
+    x: heading.x, yPdf: heading.yPdf - 6, yTop: heading.yTop + 6, width: 60, height: 8, fontSize: 10,
+  });
+  const saved = compileWithMupdfWasm(bytes, { title: 't', analyses });
+  assert.equal(saved.mode, 'pure-vector');
+  assert.ok(render(bytes)[0].equals(render(saved.bytes)[0]));
+
+  // pdf.js는 시험 환경에서 글자 변환표를 내려받지 못하므로 MuPDF로 읽는다
+  const text = mupdf.Document.openDocument(saved.bytes, 'application/pdf').loadPage(0).toStructuredText().asText();
+  assert.ok(text.includes('큰 글자 교재를 드립니다.'));
+
+  const doc = mupdf.PDFDocument.openDocument(saved.bytes, 'application/pdf');
+  const kids = doc.getTrailer().get('Root').get('StructTreeRoot').get('K').get('K');
+  const actual = [];
+  for (let i = 0; i < kids.length; i++) {
+    const v = kids.get(i).get('ActualText');
+    if (v.isString()) actual.push(v.asString());
+  }
+  assert.deepEqual(actual, ['휴대전화 음성 기능 배우기']);
+});
+
+test('가운데 정렬한 1단 문서를 여러 단으로 나누지 않는다', () => {
+  const item = (str, x, yPdf, width, fontSize = 10) => ({ str, x, yPdf, yTop: 842 - yPdf, width, height: fontSize, fontSize, streamIndex: 0 });
+  const body = '본문은 쪽의 왼쪽 끝에서 오른쪽 끝까지 이어집니다';
+  const items = [
+    item('모집공고', 220, 750, 160, 20),
+    ...[700, 680, 660, 640].map((y) => item(body, 50, y, 480)),
+    item('■ 대출 지원', 160, 600, 280, 11),
+    item('※ 사전 문의 필요', 230, 580, 140),
+    item('조건에 따라 다름', 210, 560, 170),
+    ...[520, 500, 480].map((y) => item(body, 50, y, 480)),
+  ];
+  const a = analyzeLayout({ width: 595, height: 842, items });
+  assert.deepEqual(a.cuts, []);
+  assertInOrder(lines(a), ['모집공고', '■ 대출 지원', '※ 사전 문의 필요', '조건에 따라 다름', body]);
+});
+
+test('모든 번역에 같은 글이 있고 자리표시도 같다', async () => {
+  globalThis.navigator ??= { languages: ['en'] };
+  const { MESSAGES, LANGS } = await import('../src/i18n.js');
+  const slots = (m) => [...new Set(JSON.stringify(m).match(/\{\w+\}/g) || [])].sort();
+  for (const lang of Object.keys(LANGS)) {
+    assert.deepEqual(Object.keys(MESSAGES[lang]).sort(), Object.keys(MESSAGES.en).sort(), lang);
+    for (const [key, message] of Object.entries(MESSAGES.en)) {
+      assert.deepEqual(slots(MESSAGES[lang][key]), slots(message), `${lang} ${key}`);
+    }
+  }
+});
+
+test('문서의 언어를 글자로 알아낸다', () => {
+  const doc = (str) => [{ cleanLogical: [{ str }] }];
+  assert.equal(guessLanguage(doc('독감 예방접종 안내'), 'en'), 'ko');
+  assert.equal(guessLanguage(doc('予防接種のお知らせ'), 'en'), 'ja');
+  assert.equal(guessLanguage(doc('Прививка от гриппа'), 'en'), 'ru');
+  assert.equal(guessLanguage(doc('Vacunación contra la gripe'), 'es'), 'es');
+  assert.equal(guessLanguage(doc('Flu vaccination'), 'ko'), 'en');
+  assert.equal(guessLanguage(doc(''), 'ko'), 'ko');
+});
+
+test('악센트와 키릴 문자도 추가한 줄에서 읽힌다', async () => {
+  const { bytes, analyses } = await load('community-garden');
+  const list = analyses[0].cleanLogical;
+  for (const readAs of ['Niños y jardín', 'Общий сад', '정원 안내']) {
+    list.push({ id: readAs, added: true, role: 'P', str: '', readAs, alt: '', x: 232, yPdf: 60, yTop: 780, width: 60, height: 8, fontSize: 10 });
+  }
+  const saved = compileWithMupdfWasm(bytes, { title: 't', lang: 'en', analyses });
+  assert.equal(saved.mode, 'pure-vector');
+  const text = mupdf.Document.openDocument(saved.bytes, 'application/pdf').loadPage(0).toStructuredText().asText();
+  for (const s of ['Niños y jardín', 'Общий сад', '정원 안내']) assert.ok(text.includes(s), s);
+});
+
+test('스캔한 쪽을 읽어 순서와 표를 되살리고, 저장해도 겉모습은 그대로다', async () => {
+  const ort = await import('onnxruntime-web/wasm');
+  const { createOcr } = await import('../src/ocr-core.js');
+  const { analyzeOcr } = await import('../src/analyzer.js');
+  ort.env.wasm.numThreads = 1;
+  const file = (name) => readFile(new URL(`../public/ocr/${name}`, import.meta.url));
+  const session = async (name) => ort.InferenceSession.create(new Uint8Array(await file(name)), { logSeverityLevel: 3 });
+  const ocr = createOcr(
+    ort, await session('PP-OCRv5_mobile_det.onnx'), await session('korean_PP-OCRv5_mobile_rec.onnx'),
+    JSON.parse(await file('korean_chars.json'))
+  );
+
+  const k = 200 / 72;
+  const scan = async (name, pageIndex, tilt) => {
+    const src = mupdf.Document.openDocument(await readFile(new URL(`../public/samples/${name}.pdf`, import.meta.url)), 'application/pdf').loadPage(pageIndex);
+    const [, , w, h] = src.getBounds();
+    const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, Math.round(w * k), Math.round(h * k)], true);
+    pix.clear(255);
+    const device = new mupdf.DrawDevice(mupdf.Matrix.identity, pix);
+    src.run(device, mupdf.Matrix.concat(mupdf.Matrix.scale(k, k), mupdf.Matrix.rotate(tilt)));
+    device.close();
+    const image = { data: pix.getPixels().slice(), width: pix.getWidth(), height: pix.getHeight() };
+    const found = (await ocr.read(image)).map((l) => ({ ...l, x: l.x / k, y: l.y / k, width: l.width / k, height: l.height / k }));
+    return { analysis: { ...analyzeOcr(found, w, h), classified: [], width: w, height: h }, png: pix.asPNG(), w, h };
+  };
+
+  const leaflet = await scan('welfare-programs', 0, 0.5); // 살짝 기운 스캔
+  assertInOrder(lines(leaflet.analysis), ['봄 학기 프로그램 안내', '손끝으로 읽는 점자 첫걸음', '비용과 문의', '신청 기간', '찾아오는 길']);
+
+  const table = await scan('vaccination-notice', 1, 0);
+  const rows = table.analysis.cleanLogical.filter((n) => n.isTableRow);
+  assert.equal(rows.length, 12);
+  assert.ok(rows.every((r) => r.cells.length === 6));
+
+  const doc = new mupdf.PDFDocument();
+  const image = doc.addImage(new mupdf.Image(table.png));
+  doc.insertPage(-1, doc.addPage([0, 0, table.w, table.h], 0, { XObject: { Im0: image } }, `q ${table.w} 0 0 ${table.h} 0 0 cm /Im0 Do Q`));
+  const bytes = doc.saveToBuffer('').asUint8Array().slice();
+  const saved = compileWithMupdfWasm(bytes, { title: 't', analyses: [table.analysis] });
+  assert.equal(saved.mode, 'pure-vector');
+  assert.ok(render(bytes)[0].equals(render(saved.bytes)[0]));
+  assert.deepEqual(['Table', 'TH', 'TD'].map((r) => count(tags(saved.bytes), r)), [1, 6, 66]);
+  const text = mupdf.Document.openDocument(saved.bytes, 'application/pdf').loadPage(0).toStructuredText().asText();
+  assert.ok(text.includes('솔밭동 주민센터'));
+});

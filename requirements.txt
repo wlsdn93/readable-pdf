@@ -1,0 +1,8 @@
+# src/engine 의 명령줄 도구용. 웹앱만 쓴다면 필요 없다.
+pymupdf>=2.3
+reportlab>=5.2
+pypdf>=7.4
+pdfminer.six>=20260107
+pillow>=13.0
+numpy>=2.6
+fonttools>=4.69

@@ -1,0 +1,16 @@
+.DS_Store
+.venv/
+__pycache__/
+node_modules/
+dist/
+
+# 엔진이 만들어 내는 결과물과 외부 검사용 자료 (실행하면 다시 생긴다)
+experiments/out/
+samples/corpus/
+samples/compiled/
+samples/previous-web/
+samples/*_source.pdf
+
+# 초기 내부 기획 메모
+SPEC.md
+DAY1_CHECKLIST.md

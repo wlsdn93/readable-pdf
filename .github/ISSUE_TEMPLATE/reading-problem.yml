@@ -1,0 +1,31 @@
+name: 문서를 잘못 읽어요
+description: 읽기 순서, 제목, 표, 이미지 설명이 잘못되었을 때
+title: "[읽기] "
+body:
+  - type: markdown
+    attributes:
+      value: "이슈는 누구나 볼 수 있습니다. **개인정보가 있는 PDF는 올리지 마세요.**"
+  - type: textarea
+    id: document
+    attributes:
+      label: 어떤 문서인가요?
+      placeholder: 3단 소식지, 병합된 칸이 있는 신청서 등
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 어떻게 읽혔나요?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 어떻게 읽혀야 하나요?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 사용 환경
+      placeholder: Windows 11, Chrome, NVDA 등

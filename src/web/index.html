@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Readable PDF</title>
+<meta name="description" content="Make any PDF readable with a screen reader. Free, open source, and 100% in your browser.">
+<link rel="icon" type="image/png" href="./icons/favicon.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#d9dfe3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1626" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+<div id="app" data-view="start" data-mode="after">
+  <a class="skip-link in-edit" href="#panel" data-t="skip"></a>
+  <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
+
+  <header class="bar">
+    <h1><a href="./">Readable PDF</a></h1>
+    <div class="file in-edit">
+      <strong id="file-name" tabindex="-1"></strong>
+      <span class="facts"><span id="file-facts"></span> <select id="doc-lang" data-t-label="info.lang"></select></span>
+    </div>
+    <div class="tools in-edit">
+      <button class="text-btn" type="button" id="open-btn" data-t="open"></button>
+      <button class="text-btn" type="button" id="undo-btn" data-t="undo" aria-keyshortcuts="Meta+Z Control+Z"></button>
+      <button class="text-btn" type="button" id="redo-btn" data-t="redo" aria-keyshortcuts="Meta+Shift+Z Control+Y"></button>
+      <button class="text-btn" type="button" id="speak-btn"></button>
+      <button class="text-btn" type="button" id="report-btn" data-t="report"></button>
+      <button class="btn go" type="button" id="dl-btn" data-t="save"></button>
+    </div>
+    <select class="in-start" id="ui-lang" data-t-label="lang"></select>
+  </header>
+
+  <p class="error" id="file-error" role="alert"></p>
+  <p class="status in-edit" id="status" role="status"></p>
+
+  <main class="start in-start">
+    <div class="sheet">
+      <div class="drop">
+        <h2 data-t="drop.title"></h2>
+        <button class="btn go" type="button" id="choose-btn" data-t="drop.button"></button>
+      </div>
+      <ol class="steps" role="list">
+        <li><strong data-t="step.1"></strong> <span data-t="step.1.how"></span></li>
+        <li><strong data-t="step.2"></strong> <span data-t="step.2.how"></span></li>
+        <li><strong data-t="step.3"></strong> <span data-t="step.3.how"></span></li>
+      </ol>
+    </div>
+    <div class="draft" id="draft" hidden>
+      <p id="draft-text"></p>
+      <button class="btn" type="button" id="draft-resume" data-t="draft.resume"></button>
+      <button class="text-btn" type="button" id="draft-delete" data-t="draft.delete"></button>
+    </div>
+    <div class="samples"><span data-t="samples"></span> <span id="sample-list"></span></div>
+    <div class="support" id="support" hidden>
+      <p data-t="support"></p>
+      <a class="btn" id="star-link" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></svg><span data-t="support.star"></span></a>
+      <a class="btn" id="coffee-link" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8h11v5a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM14 9h1.5a2 2 0 0 1 0 5H14M6.5 5V3M10.5 5V3"/></svg><span data-t="support.coffee"></span></a>
+    </div>
+    <footer>
+      <p><span data-t="facts"></span> <span id="offline-state" data-t="facts.offline" hidden></span></p>
+      <a id="contact-link" data-t="contact"></a>
+      <button class="text-btn" type="button" id="install-btn" data-t="install" hidden></button>
+    </footer>
+  </main>
+
+  <main class="stage in-edit">
+    <section class="doc">
+      <div class="page-frame" id="page-frame">
+        <canvas id="pdf-canvas" role="img"></canvas>
+        <svg class="overlay" id="overlay" aria-hidden="true"></svg>
+      </div>
+      <div class="under">
+        <div class="pager" id="pager">
+          <button class="btn icon" type="button" id="prev-page" data-t-label="page.prev"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+          <span id="page-ind"></span>
+          <button class="btn icon" type="button" id="next-page" data-t-label="page.next"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+          <button class="btn" type="button" id="confirm-page"></button>
+        </div>
+        <label class="check"><input type="checkbox" id="path-toggle" checked> <span data-t="path.show"></span></label>
+      </div>
+    </section>
+
+    <section class="panel" id="panel" tabindex="-1" aria-labelledby="panel-title">
+      <div class="guide">
+        <div class="seg" role="group" data-t-label="mode">
+          <button type="button" data-mode-btn="before" data-t="mode.before"></button>
+          <button type="button" data-mode-btn="after" data-t="mode.after"></button>
+        </div>
+        <h2 id="panel-title"></h2>
+        <p id="panel-note"></p>
+        <div class="ocr" id="ocr" hidden>
+          <button class="btn go" type="button" id="ocr-btn"></button>
+          <p id="ocr-note" role="status"></p>
+        </div>
+        <ul class="fixes" id="fixes" role="list" data-t-label="fixes.list"></ul>
+        <details class="keys">
+          <summary data-t="keys"></summary>
+          <dl>
+            <dt data-t="how.1"></dt><dd data-t="how.1.what"></dd>
+            <dt data-t="how.2"></dt><dd data-t="how.2.what"></dd>
+            <dt data-t="how.3"></dt><dd data-t="how.3.what"></dd>
+            <dt data-t="how.4"></dt><dd data-t="how.4.what"></dd>
+            <dt>↑ ↓</dt><dd data-t="keys.move"></dd>
+            <dt>Shift ↑ ↓</dt><dd data-t="keys.select"></dd>
+            <dt>Alt ↑ ↓</dt><dd data-t="keys.reorder"></dd>
+            <dt>1 2 3</dt><dd data-t="keys.heading"></dd>
+            <dt>0</dt><dd data-t="keys.text"></dd>
+            <dt>Delete</dt><dd data-t="keys.skip"></dd>
+            <dt>H G T</dt><dd data-t="keys.jump"></dd>
+            <dt>⌘ / Ctrl Z</dt><dd data-t="undo"></dd>
+          </dl>
+        </details>
+      </div>
+      <div class="lines-wrap">
+        <p id="empty" data-t="empty" hidden></p>
+        <ol class="lines raw" id="raw-list" role="list" data-t-label="lines" hidden></ol>
+        <ol class="lines" id="tag-list" role="list" data-t-label="lines"></ol>
+        <button class="btn" type="button" id="add-line" data-t="edit.addFirst" hidden></button>
+      </div>
+    </section>
+  </main>
+
+  <p class="sr-only" id="announcer" role="status"></p>
+  <div class="release" aria-hidden="true"><span data-t="drop.release"></span></div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

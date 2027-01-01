@@ -1,0 +1,25 @@
+{
+  "name": "dual-layer-pdf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 4173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "mupdf": "^1.28.6",
+    "onnxruntime-web": "1.31.1",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "vite": "^6.0.7"
+  },
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wlsdn93/readable-pdf.git"
+  }
+}

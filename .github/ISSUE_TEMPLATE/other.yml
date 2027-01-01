@@ -1,0 +1,14 @@
+name: 그 밖의 문제나 제안
+description: 화면 사용 문제, 새 기능 제안 등
+body:
+  - type: textarea
+    id: detail
+    attributes:
+      label: 내용
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 사용 환경
+      placeholder: 브라우저, 스크린 리더 등 (해당하는 경우)
