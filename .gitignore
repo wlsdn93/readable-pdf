@@ -14,3 +14,6 @@ samples/*_source.pdf
 # 초기 내부 기획 메모
 SPEC.md
 DAY1_CHECKLIST.md
+
+# Cloudflare 배포 도구의 임시 파일
+.wrangler/
