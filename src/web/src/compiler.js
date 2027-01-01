@@ -4,12 +4,15 @@
  * Automatically selects the optimal WASM compilation path per document:
  *  - Path A (Pure Vector Stream Reorder): Clean prose PDFs (2-col/3-col) -> 0px visual diff,
  *    infinite vector zoom, ~55KB, veraPDF 1.30 --flavour ua1 PASS.
- *  - Path B (Universal Dual-Layer CJK 3 Tr): Complex Korean table/form PDFs, user-added
+ *    Pages with scaled or nested text (Hancom HWP) are split into text runs by text-runs.js, and used
+ *    only when the saved page renders the same as the original.
+ *  - Path B (Universal Dual-Layer CJK 3 Tr): Other complex Korean table/form PDFs, user-added
  *    FreeText/Widget annotations, or Td/Form XObject streams -> native MuPDF C++ 2x visual
  *    layer + built-in 1.1KB Korean CJK `3 Tr` logical text layer.
  */
 import * as mupdf from 'mupdf';
 import { isHeadingRole, isTableNode, normalizeHwpMathPua, openPdfJsDocument, readText } from './analyzer.js';
+import { splitTextRuns } from './text-runs.js';
 
 const RE_TM = /([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+Tm/;
 const RE_SHOWS_TEXT = /\bT[jJ]\b/;
@@ -141,7 +144,11 @@ function createStructTreeBuilder(doc, numPages = 1) {
     elem.put('S', doc.newName(role));
     elem.put('P', parentRef);
     elem.put('Pg', pageObj);
-    if (mcid !== null) elem.put('K', doc.newInteger(mcid));
+    if (Array.isArray(mcid)) {
+      const kids = doc.newArray();
+      mcid.forEach((id) => kids.push(doc.newInteger(id)));
+      elem.put('K', kids);
+    } else if (mcid !== null) elem.put('K', doc.newInteger(mcid));
     // Never place /Alt on container tags (Document/Sect) so child body text is never hidden from screen readers
     if (altText && role !== 'Document' && role !== 'Sect') {
       elem.put('Alt', doc.newByteString(toUtf16BeBomBytes(altText)));
@@ -154,11 +161,14 @@ function createStructTreeBuilder(doc, numPages = 1) {
   // 사람이 고친 글. 페이지의 글자는 두고 스크린 리더가 읽을 글만 바꾼다
   const actualTextEntry = (text) => (text ? { ActualText: doc.newByteString(toUtf16BeBomBytes(text)) } : {});
 
+  // 쪽의 이름표 번호마다 주인을 적는다. 번호가 여럿이면 여러 번 적는다
+  const own = (pageMcidArr, mcid, ref) => [mcid].flat().forEach(() => pageMcidArr.push(ref));
+
   return {
     addElem(role, pageObj, mcid, pageMcidArr, altText = '', headingInfo = null, actualText = '') {
       const { ref } = makeStructElem(role, docElemRef, pageObj, mcid, altText, actualTextEntry(actualText));
       allKids.push(ref);
-      pageMcidArr.push(ref);
+      own(pageMcidArr, mcid, ref);
       if (headingInfo && isHeadingRole(role)) {
         outlineEntries.push({
           title: headingInfo.title,
@@ -171,7 +181,8 @@ function createStructTreeBuilder(doc, numPages = 1) {
       const spKey = nextStructParentKey++;
       const label = (altText || '하이퍼링크').trim();
       annotRef.put('StructParent', doc.newInteger(spKey));
-      if (!annotRef.get('Contents')) {
+      const contents = annotRef.get('Contents');
+      if (!contents.isString() || !contents.asString()) {
         annotRef.put('Contents', doc.newByteString(toUtf16BeBomBytes(label)));
       }
       const objr = doc.newDictionary();
@@ -224,7 +235,7 @@ function createStructTreeBuilder(doc, numPages = 1) {
           extra = { ...extra, ...actualTextEntry(cellSpec.actualText) };
           const { ref: cellRef } = makeStructElem(cellRole, trRef, pageObj, cellSpec.mcid, '', extra);
           trKids.push(cellRef);
-          pageMcidArr.push(cellRef);
+          own(pageMcidArr, cellSpec.mcid, cellRef);
         });
         trElem.put('K', trKids);
         tableKids.push(trRef);
@@ -378,6 +389,44 @@ function normalizeToUnicodeCmapsWasm(doc) {
       obj.put('ToUnicode', cleanStream);
     }
   }
+}
+
+/**
+ * 글자표(ToUnicode)를 한 글자에 한 줄씩 풀어 쓴다.
+ * 한글이 만든 묶음 표기는 읽는 프로그램에 따라 다른 글자로 풀리기도 하고, 빈칸의 번호가 0이기도 하다.
+ */
+function spellOutCmaps(pageObj, doc) {
+  const next = (hex, n) => hex.slice(0, -4) + (parseInt(hex.slice(-4), 16) + n).toString(16).toUpperCase().padStart(4, '0');
+  const space = (hex) => (/^0+$/.test(hex) ? '0020' : hex);
+  pageObj.getInheritable('Resources').get('Font').forEach((font) => {
+    if (!font.get('ToUnicode').isStream()) return;
+    const buf = font.get('ToUnicode').readStream();
+    let text;
+    try {
+      text = new TextDecoder('latin1').decode(buf.asUint8Array());
+    } finally {
+      buf.destroy();
+    }
+    const fixed = text
+      .replace(/\d+\s+beginbfrange([\s\S]*?)endbfrange/g, (all, body) => {
+        const chars = [];
+        for (const [, from, to, list, first] of body.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:\[([^\]]*)\]|<([0-9A-Fa-f]+)>)/g)) {
+          const names = list?.match(/[0-9A-Fa-f]+/g);
+          for (let n = 0; n <= parseInt(to, 16) - parseInt(from, 16); n++) {
+            const name = names ? names[n] : next(first.padStart(4, '0'), n);
+            if (name) chars.push(`<${(parseInt(from, 16) + n).toString(16).toUpperCase().padStart(from.length, '0')}> <${name}>`);
+          }
+        }
+        const parts = [];
+        for (let k = 0; k < chars.length; k += 100) {
+          const some = chars.slice(k, k + 100);
+          parts.push(`${some.length} beginbfchar\n${some.join('\n')}\nendbfchar`);
+        }
+        return parts.join('\n');
+      })
+      .replace(/beginbfchar[\s\S]*?endbfchar/g, (part) => part.replace(/(<[0-9A-Fa-f]+>\s*)<([0-9A-Fa-f]+)>/g, (all, code, name) => `${code}<${space(name)}>`));
+    if (fixed !== text) font.put('ToUnicode', doc.addStream(encodeLatin1(fixed), doc.newDictionary()));
+  });
 }
 
 function saveDocBytes(doc) {
@@ -670,12 +719,18 @@ function planPage({ prefix, blocks }, analysis) {
     if (raw.match(/\bTm\b/g).length > 1) return null;
     free.push({ raw, x: parseFloat(m[5]), y: parseFloat(m[6]) });
   }
+  const plan = linkText(free, analysis);
+  return plan && { prefix, drawing: blocks.filter((b) => !RE_SHOWS_TEXT.test(b)), ...plan };
+}
+
+// 글자 조각들을 읽기 순서에 잇는다. 읽을 글자가 하나라도 남으면 null
+function linkText(free, analysis) {
   const covers = (box, b) =>
     Math.abs(b.y - box.yPdf) <= 2.6 && b.x >= box.x - 1.5 && b.x <= box.x + box.width + 0.5;
   const take = (boxes) => {
     const got = free.filter((b) => !b.used && boxes.some((box) => covers(box, b)));
     got.forEach((b) => { b.used = true; });
-    return got.sort((p, q) => p.x - q.x).map((b) => b.raw);
+    return got.sort((p, q) => p.x - q.x);
   };
 
   const steps = [];
@@ -693,7 +748,116 @@ function planPage({ prefix, blocks }, analysis) {
   const leftovers = free.filter((b) => !b.used);
   // 남은 블록이 공백뿐이면 장식으로 두지만, 글자가 있으면 잃어버린 것이다
   if (leftovers.some((b) => analysis.classified.some((it) => covers(it, b)))) return null;
-  return { prefix, blocks, steps, leftovers: leftovers.map((b) => b.raw) };
+  return { steps, leftovers };
+}
+
+// 글꼴이 파일 안에 있고 글자표도 있어야 그대로 두어도 어디서나 읽힌다
+function hasReadableFonts(pageObj, names) {
+  const fonts = pageObj.getInheritable('Resources')?.get('Font');
+  if (!fonts?.isDictionary?.()) return false;
+  return [...names].every((name) => {
+    const font = fonts.get(name || '');
+    if (!font.isDictionary()) return false;
+    const type = font.get('Subtype').asName();
+    const about = (type === 'Type0' ? font.get('DescendantFonts').get(0) : font).get('FontDescriptor');
+    // Type3은 글자 모양을 글꼴 자신이 품고 있다
+    const embedded = type === 'Type3' || (about.isDictionary() && ['FontFile', 'FontFile2', 'FontFile3'].some((k) => !about.get(k).isNull()));
+    return embedded && font.get('ToUnicode').isStream();
+  });
+}
+
+// 겹친 선과 글자의 차이는 배율에 따라 숨기도 하므로 여러 배율로 본다
+const CHECK_SCALES = [1, 1.5, 2];
+
+// 쪽을 그린다. content를 주면 쪽의 내용을 바꿔 그려 본다
+const drawPage = (bytes, pageIndex, content = null) =>
+  withMupdfPage(bytes, pageIndex, (page, doc) => {
+    let target = page;
+    if (content !== null) {
+      page.getObject().put('Contents', doc.addStream(encodeLatin1(content), doc.newDictionary()));
+      target = doc.loadPage(pageIndex);
+    }
+    try {
+      return CHECK_SCALES.map((scale) => {
+        const pix = target.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
+        try {
+          return pix.getPixels().slice();
+        } finally {
+          pix.destroy();
+        }
+      });
+    } finally {
+      if (target !== page) target.destroy();
+    }
+  });
+
+// 그리는 순서가 바뀌면 반올림 때문에 색이 255분의 1만큼 달라질 수 있다. 그보다 크면 다른 것으로 본다
+const looksSame = (a, b, tolerance = 1) =>
+  a.every((pixels, n) => pixels.length === b[n].length && pixels.every((v, i) => Math.abs(v - b[n][i]) <= tolerance));
+
+// 화면의 지문. 긴 문서에서 쪽마다 화면을 쥐고 있지 않도록 이것만 남긴다
+function fingerprint(looks) {
+  let a = 0x811c9dc5;
+  let b = 0x1000193;
+  for (const pixels of looks) {
+    for (const v of pixels) {
+      a = Math.imul(a ^ v, 0x01000193);
+      b = Math.imul(b ^ v, 0x5bd1e995) + 1;
+    }
+  }
+  return `${looks.map((p) => p.length)}:${a >>> 0}:${b >>> 0}`;
+}
+
+/**
+ * planPage로 잇지 못한 쪽을 글자 조각 단위로 풀어 다시 잇는다.
+ * 읽는 순서로 옮겨도 그대로 보이면 옮기고, 아니면 원본 명령은 그대로 두고 이름표만 끼운다(inPlace).
+ */
+function planPageByRuns(bytes, pageIndex, page, analysis) {
+  const pageObj = page.getObject();
+  const objects = pageObj.getInheritable('Resources').get('XObject');
+  const split = splitTextRuns(readPageContentsLatin1(pageObj), {
+    isForm: (name) => !objects.isDictionary() || objects.get(name).get('Subtype').asName() !== 'Image',
+  });
+  if (!split || !hasReadableFonts(pageObj, new Set(split.runs.flatMap((r) => [...r.fonts])))) return null;
+  const plan = linkText(split.runs, analysis);
+  if (!plan) return null;
+
+  // 읽지 않고 남긴 조각에 글자가 없는지를 분석 결과가 아니라 MuPDF가 읽은 글자로 확인한다
+  const letters = [];
+  const st = page.toStructuredText('preserve-whitespace');
+  try {
+    const [x0, , , y1] = page.getBounds();
+    st.walk({ onChar: (c, [x, y]) => { letters.push({ c, x: x + x0, y: y1 - y }); } });
+  } finally {
+    st.destroy();
+  }
+  const unread = plan.leftovers.map((b) => ({ b, found: letters.filter((l) => Math.abs(l.x - b.x) < 0.5 && Math.abs(l.y - b.y) < 0.5 && l.c.trim()) }))
+    .filter(({ found }) => found.length);
+  if (unread.some(({ found }) => found.some((l) => l.c !== '\ufffd'))) return null;
+
+  // 파일의 글자를 이어 읽은 것이 편집 화면에 보인 글과 다르면(대개 띄어쓰기) 보인 글을 읽게 한다
+  const textOf = (b) => {
+    const sameLine = split.runs.filter((r) => Math.abs(r.y - b.y) < 0.5 && r.x > b.x + 0.01).map((r) => r.x);
+    const end = Math.min(Infinity, ...sameLine);
+    return letters.filter((l) => Math.abs(l.y - b.y) < 0.5 && l.x >= b.x - 0.01 && l.x < end - 0.01)
+      .sort((p, q) => p.x - q.x).map((l) => l.c).join('');
+  };
+  const plain = (s) => normalizeHwpMathPua(s).normalize('NFKC').replace(/[\s\0\ufffd]+/g, ' ').trim();
+  for (const step of plan.steps) {
+    const shown = step.node.cells || [step.node.str];
+    step.spell = step.groups.map((g, i) => (g.length && plain(g.map(textOf).join('')) !== plain(shown[i] || '') ? shown[i] : ''));
+  }
+
+  const original = drawPage(bytes, pageIndex);
+  if (unread.length) {
+    // 글자표에 없는 글자는 지워도 그대로 보일 때만, 곧 빈칸일 때만 넘어간다
+    const blank = new Set(unread.map(({ b }) => b.index));
+    if (!looksSame(original, drawPage(bytes, pageIndex, split.tagInPlace((i) => (blank.has(i) ? null : ''))), 0)) return null;
+  }
+  const moved = [split.rest, ...plan.steps.flatMap((s) => s.groups.flat()).map((b) => b.raw), ...plan.leftovers.map((b) => b.raw)];
+  const movedLook = drawPage(bytes, pageIndex, moved.join('\n'));
+  const canMove = looksSame(original, movedLook);
+  return { prefix: '', drawing: [split.rest], ...plan, inPlace: canMove ? null : split.tagInPlace, look: fingerprint(canMove ? movedLook : original) };
 }
 
 /**
@@ -719,7 +883,7 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
       try {
         const plan =
           a && !a.classified?.some((it) => it.fromAnnotation)
-            ? planPage(splitTopLevelQBlocks(readPageContentsLatin1(page.getObject())), a)
+            ? planPage(splitTopLevelQBlocks(readPageContentsLatin1(page.getObject())), a) || planPageByRuns(origBytes, pIdx, page, a)
             : null;
         if (!plan) return compileUniversalDualLayerWasm(doc, analyses, title, lang);
         plans.push(plan);
@@ -739,14 +903,18 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
       const page = doc.loadPage(pIdx);
       try {
         const pageObj = page.getObject();
-        const { prefix, blocks, steps, leftovers } = plans[pIdx];
+        const { prefix, drawing, steps, leftovers, inPlace } = plans[pIdx];
         const cleanPrefix = prefix.replace(RE_F1_PREFIX, '').trim();
 
         const pageMcidArr = doc.newArray();
         // q 앞에 바로 그린 배경이나 선도 있으므로 앞부분까지 장식으로 감싼다
-        const parts = ['/Artifact BMC'];
-        if (cleanPrefix) parts.push(cleanPrefix);
-        parts.push(...blocks.filter((blk) => !RE_SHOWS_TEXT.test(blk)), 'EMC');
+        const parts = [];
+        if (!inPlace) {
+          parts.push('/Artifact BMC');
+          if (cleanPrefix) parts.push(cleanPrefix);
+          parts.push(...drawing, 'EMC');
+        }
+        const tags = new Map(); // inPlace일 때 글자 조각 번호마다 끼울 이름표
 
         let mcid = 0;
         let lastH = 0;
@@ -769,9 +937,16 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
         };
 
         const artifacts = [...leftovers];
-        const mark = (role, raws) => {
-          parts.push(`/${role} << /MCID ${mcid} >> BDC`, ...raws, 'EMC');
-          return mcid++;
+        // pieces: 원본의 글자 조각, 또는 새로 써넣을 내용(문자열)
+        const mark = (role, pieces) => {
+          const open = () => `/${role} << /MCID ${mcid++} >> BDC`;
+          if (inPlace && pieces.length && typeof pieces[0] !== 'string') {
+            const first = mcid;
+            for (const b of pieces) tags.set(b.index, Array.from({ length: b.pieces }, open));
+            return Array.from({ length: mcid - first }, (_, n) => first + n);
+          }
+          parts.push(open(), ...pieces.map((b) => b.raw ?? b), 'EMC');
+          return mcid - 1;
         };
         let tableRows = [];
         const flushTable = () => {
@@ -779,7 +954,7 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
           tableRows = [];
         };
 
-        for (const { node, groups } of steps) {
+        for (const { node, groups, spell = [] } of steps) {
           if (node.role === 'Artifact') {
             artifacts.push(...groups.flat());
             continue;
@@ -790,7 +965,7 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
               cells: groups.map((raws, ci) => ({
                 mcid: mark(isHeader ? 'TH' : 'TD', node.ocr ? [invisibleText(node.readCells?.[ci] || node.cells[ci], cellPlace(node, ci), pageObj)] : raws),
                 isHeader,
-                actualText: node.ocr ? '' : changedText(node.readCells?.[ci], node.cells[ci]),
+                actualText: node.ocr ? '' : changedText(node.readCells?.[ci], node.cells[ci]) || spell[ci],
               })),
             });
             continue;
@@ -810,13 +985,12 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
             pageMcidArr,
             role === 'Figure' ? figureAlt(node, lang) : '',
             role.startsWith('H') ? { title: readText(node) || role, yPdf: node.yPdf } : null,
-            isFigure || typed ? '' : changedText(node.readAs, node.str)
+            isFigure || typed ? '' : changedText(node.readAs, node.str) || spell[0]
           );
         }
         flushTable();
-        for (const raw of artifacts) {
-          parts.push('/Artifact << /Type /Pagination >> BDC', raw, 'EMC');
-        }
+        if (inPlace) parts.unshift(inPlace((i) => tags.get(i)?.shift()));
+        else for (const b of artifacts) parts.push('/Artifact << /Type /Pagination >> BDC', b.raw, 'EMC');
 
         // Tag existing page /Link annotations with PDF/UA-1 <Link> + /OBJR + /Contents
         for (const lk of extractPageLinkSpecs(pageObj)) {
@@ -830,8 +1004,19 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
     }
 
     tree.finalize(numPages, title, lang);
+    plans.forEach((p, n) => p.look && spellOutCmaps(doc.findPage(n), doc));
     if (hidden) normalizeToUnicodeCmapsWasm(doc);
-    return { bytes: saveDocBytes(doc), mode: 'pure-vector' };
+    const bytes = saveDocBytes(doc);
+    // 새로 짠 쪽이 저장한 파일에서도 그대로 보이는지 마지막으로 확인한다. 다르면 쓰지 않는다
+    if (plans.some((p, n) => p.look && p.look !== fingerprint(drawPage(bytes, n)))) {
+      const fresh = mupdf.PDFDocument.openDocument(origBytes, 'application/pdf');
+      try {
+        return compileUniversalDualLayerWasm(fresh, analyses, title, lang);
+      } finally {
+        fresh.destroy();
+      }
+    }
+    return { bytes, mode: 'pure-vector' };
   } finally {
     hidden?.destroy();
     doc.destroy();
@@ -846,7 +1031,7 @@ function withMupdfPage(bytes, pageIndex, use) {
   let page = null;
   try {
     page = doc.loadPage(pageIndex);
-    return use(page);
+    return use(page, doc);
   } finally {
     page?.destroy();
     doc.destroy();
@@ -900,7 +1085,8 @@ export async function measureCanvasPixelDiff(origPdfJs, compiledBytes, pdfjsLib)
       const c = document.createElement('canvas');
       c.width = w;
       c.height = h;
-      const ctx = c.getContext('2d', { alpha: false });
+      // GPU로 그리면 같은 쪽도 그릴 때마다 조금씩 달라진다
+      const ctx = c.getContext('2d', { alpha: false, willReadFrequently: true });
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, w, h);
       await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale }) }).promise;

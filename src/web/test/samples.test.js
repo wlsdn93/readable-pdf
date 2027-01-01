@@ -250,3 +250,105 @@ test('스캔한 쪽을 읽어 순서와 표를 되살리고, 저장해도 겉모
   const text = mupdf.Document.openDocument(saved.bytes, 'application/pdf').loadPage(0).toStructuredText().asText();
   assert.ok(text.includes('솔밭동 주민센터'));
 });
+
+// 한글(HWP)처럼 좌표를 줄여 그리고 자르기 안에 겹쳐 넣은 쪽으로 바꾼다
+function likeHwp(bytes, extra = '') {
+  const doc = mupdf.PDFDocument.openDocument(bytes, 'application/pdf');
+  for (let i = 0; i < doc.countPages(); i++) {
+    const page = doc.loadPage(i).getObject();
+    const contents = page.get('Contents');
+    const parts = contents.isArray() ? Array.from({ length: contents.length }, (_, n) => contents.get(n)) : [contents];
+    const body = parts.map((p) => Buffer.from(p.readStream().asUint8Array()).toString('latin1')).join('\n');
+    page.put('Contents', doc.addStream(Buffer.from(`q\n0 0 596 842 re\nW n\nq\n0.12 0 0 0.12 0 0 cm\n8.3333333 0 0 8.3333333 0 0 cm\n${body}\n${extra}\nQ\nQ\n`, 'latin1'), doc.newDictionary()));
+  }
+  return doc.saveToBuffer('').asUint8Array().slice();
+}
+
+// 태그 순서대로, 각 태그가 품은 글자를 읽는다
+async function readByTags(bytes) {
+  const pdf = await openPdfJsDocument(pdfjsLib, bytes.slice(), { verbosity: 0 });
+  const out = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const text = new Map();
+    const open = [];
+    for (const it of (await page.getTextContent({ includeMarkedContent: true })).items) {
+      if (it.type?.startsWith('begin')) {
+        if (it.id) assert.ok(!text.has(it.id), '이름표 번호가 겹칩니다');
+        if (it.id) text.set(it.id, '');
+        open.push(it.id);
+      } else if (it.type === 'endMarkedContent') open.pop();
+      else if (open.at(-1)) text.set(open.at(-1), text.get(open.at(-1)) + it.str);
+    }
+    const walk = (node) => {
+      const ids = (node.children || []).filter((c) => c.type === 'content').map((c) => c.id);
+      if (ids.length) out.push(ids.map((id) => text.get(id) ?? '').join(''));
+      node.children?.forEach(walk);
+    };
+    walk(await page.getStructTree());
+  }
+  await pdf.destroy();
+  return out.map((s) => s.replace(/\s/g, '')).filter(Boolean);
+}
+
+async function analyze(bytes) {
+  const pdf = await openPdfJsDocument(pdfjsLib, bytes.slice(), { verbosity: 0 });
+  const analyses = [];
+  for (let n = 1; n <= pdf.numPages; n++) analyses.push(analyzeLayout(await extractPageItems(await pdf.getPage(n), pdfjsLib)));
+  await pdf.destroy();
+  return analyses;
+}
+
+test('한글에서 만든 것 같은 PDF도 글자 그대로 저장하고, 순서와 겉모습을 지킨다', async () => {
+  for (const name of ['community-garden', 'welfare-programs', 'town-newsletter', 'vaccination-notice']) {
+    const bytes = likeHwp(await readFile(new URL(`../public/samples/${name}.pdf`, import.meta.url)));
+    const analyses = await analyze(bytes);
+    const expected = analyses.flatMap((a) => a.cleanLogical)
+      .filter((n) => n.role !== 'Artifact' && !n.isDetectedImage)
+      .flatMap((n) => n.cells || [n.str]).map((s) => s.replace(/\s/g, '')).filter(Boolean);
+    const saved = compileWithMupdfWasm(bytes, { title: name, analyses });
+    assert.equal(saved.mode, 'pure-vector', name);
+    assert.deepEqual(await readByTags(saved.bytes), expected, name);
+    const [before, after] = [render(bytes), render(saved.bytes)];
+    before.forEach((page, i) => assert.ok(page.every((v, k) => Math.abs(v - after[i][k]) <= 1), `${name} ${i + 1}쪽`));
+  }
+});
+
+test('글자 위에 덧그린 것이 있으면 글자를 옮기지 않고 이름표만 끼운다', async () => {
+  // 제목을 가로지르는 선. 글자를 옮겨 그리면 선이 글자 밑으로 들어간다
+  const bytes = likeHwp(await readFile(new URL('../public/samples/vaccination-notice.pdf', import.meta.url)), '0 0.6 0 rg 0 600 595 200 re f');
+  const analyses = await analyze(bytes);
+  const saved = compileWithMupdfWasm(bytes, { title: 't', analyses });
+  assert.equal(saved.mode, 'pure-vector');
+  const [before, after] = [render(bytes), render(saved.bytes)];
+  before.forEach((page, i) => assert.ok(page.equals(after[i])));
+  assert.equal((await readByTags(saved.bytes))[0], lines(analyses[0])[0].replace(/\s/g, ''));
+});
+
+test('확실히 알지 못하는 구조는 추측하지 않고 그림으로 저장한다', async () => {
+  const source = await readFile(new URL('../public/samples/vaccination-notice.pdf', import.meta.url));
+  for (const extra of ['BT 7 Tr ET', '/Span BMC EMC', 'BI /W 1 /H 1 /BPC 8 /CS /G ID x EI']) {
+    const bytes = likeHwp(source, extra);
+    assert.equal(compileWithMupdfWasm(bytes, { title: 't', analyses: await analyze(bytes) }).mode, 'dual-layer-cjk', extra);
+  }
+});
+
+test('설명이 없는 링크에는 설명을 넣고, 있는 설명은 그대로 둔다', async () => {
+  const doc = mupdf.PDFDocument.openDocument(await readFile(new URL('../public/samples/community-garden.pdf', import.meta.url)), 'application/pdf');
+  const page = doc.loadPage(0).getObject();
+  const annots = doc.newArray();
+  for (const contents of ['', 'Garden map']) {
+    const link = doc.newDictionary();
+    link.put('Type', doc.newName('Annot'));
+    link.put('Subtype', doc.newName('Link'));
+    link.put('Rect', [50, 50, 100, 70]);
+    link.put('A', { S: doc.newName('URI'), URI: doc.newString('https://example.com/') });
+    if (contents) link.put('Contents', doc.newString(contents));
+    annots.push(doc.addObject(link));
+  }
+  page.put('Annots', annots);
+  const bytes = doc.saveToBuffer('').asUint8Array().slice();
+  const saved = mupdf.PDFDocument.openDocument(compileWithMupdfWasm(bytes, { title: 't', analyses: await analyze(bytes) }).bytes, 'application/pdf');
+  const out = saved.loadPage(0).getObject().get('Annots');
+  assert.deepEqual([0, 1].map((i) => out.get(i).get('Contents').asString()), ['링크: https://example.com/', 'Garden map']);
+});

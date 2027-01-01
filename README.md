@@ -50,7 +50,7 @@ Offline use and the security policy are active in builds, not in the dev server.
 The example documents pass the veraPDF PDF/UA-1 check after saving and look identical to the originals, pixel for pixel.
 
 - **Not yet tested by people who use screen readers.** Experience with NVDA, JAWS, VoiceOver, or others is what this project needs most.
-- **Complex pages may be saved as images.** When text cannot be linked to tags, pages are turned into images with readable text on top. They can blur when zoomed in. The app tells you when this happens.
+- **Some files are still saved as images.** When text cannot be linked to tags, every page is turned into an image with readable text on top, which can blur when zoomed in. The app tells you when this happens. The notices we tested from Hancom HWP stay as real text. PDFs printed from Chrome do not yet.
 - **OCR makes mistakes.** On our three example pages, turned into slightly tilted, noisy scans, about 99% of characters were right. Real scans will vary, and handwriting is not supported. Every scanned page is listed for a person to check.
 - **OCR downloads about 33 MB the first time** and then works offline. It uses the CPU, and took 3 to 4 seconds per page on an Apple Silicon Mac. Older computers will be slower.
 - **Edited text is not read by every app.** It uses the PDF standard `ActualText`, which macOS Preview ignores. Added lines and the new order do work there.
