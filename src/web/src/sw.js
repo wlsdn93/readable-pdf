@@ -38,7 +38,7 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const page = event.request.mode === 'navigate' ? './index.html' : event.request;
+      const page = event.request.mode === 'navigate' ? './' : event.request;
       return (await cache.match(page, { ignoreSearch: true })) || fetch(event.request);
     })
   );

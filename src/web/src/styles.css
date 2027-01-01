@@ -93,11 +93,12 @@ h1 a { color: inherit; text-decoration: none; }
 .error:not(:empty) { border-inline-start: 8px solid var(--broken); }
 .status:not(:empty) { position: sticky; inset-block-start: var(--bar); z-index: 4; border-block-end: 1px solid var(--line); }
 
-/* 시작: 놓을 자리와 세 걸음 */
+/* 시작: 놓을 자리와 세 걸음. 창이 높으면 흰 판이 늘고, 푸터는 늘 바닥에 있다 */
 .start {
-  display: grid; align-content: start; gap: 16px; max-inline-size: 1240px; margin-inline: auto; padding: 8px 32px 28px;
-  min-block-size: calc(100vh - var(--bar)); grid-template-rows: minmax(auto, 620px);
+  display: flex; flex-direction: column; gap: 16px; inline-size: 100%; max-inline-size: 1240px; margin-inline: auto;
+  padding: 8px 32px 10px; min-block-size: calc(100vh - var(--bar)); min-block-size: calc(100dvh - var(--bar));
 }
+.start .sheet { flex: 1 1 auto; max-block-size: 620px; }
 .sheet { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); background: var(--sheet); }
 .drop { display: grid; align-content: center; justify-items: start; gap: 28px; padding: 48px 40px 48px 56px; }
 .drop h2 { font-size: clamp(2.25rem, 4.6vw, 4rem); font-weight: 800; line-height: 1.12; letter-spacing: -.03em; text-wrap: balance; }
@@ -127,9 +128,11 @@ h1 a { color: inherit; text-decoration: none; }
 .support p { flex: 1 1 30ch; }
 .support .btn { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
 .support svg { inline-size: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+/* 공식 로고는 어두운 선이라 밝은 바탕이 필요하다 */
+#coffee-link { background: #fff; color: #12203a; }
 #star-link:hover svg { fill: var(--guide); }
 .start footer {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; color: var(--soft); font-size: .9375rem;
+  margin-block-start: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; color: var(--soft); font-size: .9375rem;
 }
 .start footer p { margin-inline-start: auto; }
 .start footer a, .start footer .text-btn {
@@ -271,7 +274,7 @@ li:not(.skipped) .row-num { background: var(--guide); color: var(--guide-ink); m
   .stage { --page: 100%; grid-template-columns: minmax(0, 1fr); }
   .doc { position: static; padding: 8px 20px 20px; }
   .panel { padding-inline: 20px; }
-  .start { grid-template-rows: none; }
+  .start .sheet { flex: none; max-block-size: none; }
   .sheet { grid-template-columns: minmax(0, 1fr); }
   .start footer p { margin-inline-start: 0; }
   .drop { padding: 40px 24px 32px; gap: 20px; }

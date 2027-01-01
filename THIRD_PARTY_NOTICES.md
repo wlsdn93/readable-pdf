@@ -15,6 +15,8 @@
 | Liberation 글꼴 | `src/web/public/pdfjs/standard_fonts/LICENSE_LIBERATION` | 기본 글꼴 대체 |
 | [Vite](https://vite.dev) | MIT | 개발과 빌드 |
 
+Buy Me a Coffee 로고는 Buy Me a Coffee의 상표이며, 후원 링크에만 씁니다.
+
 ## 예시 문서
 
 `src/web/public/samples/`의 PDF에는 나눔고딕의 일부 글자가 들어 있습니다. 나눔고딕은 네이버가 만들고 SIL Open Font License 1.1로 배포하는 글꼴입니다.

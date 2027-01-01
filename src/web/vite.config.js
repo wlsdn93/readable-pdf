@@ -31,14 +31,16 @@ function offline() {
     ],
     closeBundle() {
       const files = readdirSync(outDir, { recursive: true, withFileTypes: true })
-        .filter((f) => f.isFile() && f.name !== 'sw.js' && !f.name.startsWith('.'))
+        .filter((f) => f.isFile() && !['sw.js', '_headers'].includes(f.name) && !f.name.startsWith('.'))
         .map((f) => join(f.parentPath, f.name))
         .sort();
       const isOcr = (f) => /[\\/]ocr[\\/]|ort-wasm|ocr\.worker/.test(f);
       const describe = (list) => {
         const hash = createHash('sha256');
         list.forEach((f) => hash.update(f).update(readFileSync(f)));
-        const urls = list.map((f) => `./${relative(outDir, f).split(sep).map(encodeURIComponent).join('/')}`);
+        const urls = list.map((f) => `./${relative(outDir, f).split(sep).map(encodeURIComponent).join('/')}`)
+          // 많은 호스팅이 /index.html을 /로 돌려보낸다. 돌려보낸 응답은 오프라인에서 쓸 수 없다
+          .map((url) => (url === './index.html' ? './' : url));
         return [hash.digest('hex').slice(0, 12), JSON.stringify(urls)];
       };
       const [version, urls] = describe(files.filter((f) => !isOcr(f)));
@@ -49,6 +51,12 @@ function offline() {
         .replace('__OCR_VERSION__', ocrVersion)
         .replace('__OCR_FILES__', ocrUrls);
       writeFileSync(join(outDir, 'sw.js'), source);
+      // Cloudflare Pages와 Netlify가 읽는 응답 헤더. 워커까지 같은 정책을 따르게 한다
+      writeFileSync(
+        join(outDir, '_headers'),
+        `/*\n  Content-Security-Policy: ${CSP}; frame-ancestors 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n` +
+          '/sw.js\n  Cache-Control: no-cache\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n'
+      );
     },
   };
 }
