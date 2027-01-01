@@ -2,7 +2,7 @@
 
 **Help blind readers follow a PDF with a screen reader.** If a newsletter jumps from one column to another, you can put the paragraphs back in order before sharing it. You can also mark headings, fix tables and describe images.
 
-[Open Readable PDF](https://readable-pdf.dokkev.com/) · [한국어 안내](README.ko.md) · [Accessibility checks](ACCESSIBILITY.md) · [Buy Me a Coffee](https://buymeacoffee.com/dokkev)
+[Open Readable PDF](https://readable-pdf.dokkev.com/) · [한국어 안내](README.ko.md) · [Accessibility checks](ACCESSIBILITY.md) · [<img src="src/web/public/icons/buymeacoffee.svg" height="18" align="center" alt=""> Buy Me a Coffee](https://buymeacoffee.com/dokkev)
 
 Try the Community garden guide on the start page without opening a personal file.
 
@@ -69,7 +69,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to report a document that reads wrong, ad
 
 ## Support
 
-[**Buy Me a Coffee**](https://buymeacoffee.com/dokkev) to support my work on Readable PDF. All features are free whether you donate or not. A GitHub star helps others find the project.
+[<img src="src/web/public/icons/buymeacoffee.svg" height="24" align="center" alt=""> **Buy Me a Coffee**](https://buymeacoffee.com/dokkev) to support my work on Readable PDF. All features are free whether you donate or not. A GitHub star helps others find the project.
 
 [Community guidelines](CODE_OF_CONDUCT.md) · [Report a security problem privately](SECURITY.md)
 

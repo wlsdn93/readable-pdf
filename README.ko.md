@@ -2,7 +2,7 @@
 
 **시각장애인이 스크린 리더로 PDF를 읽을 수 있도록 돕습니다.** 소식지를 읽다가 갑자기 옆 단으로 넘어간다면 배포 전에 문단 순서를 바로잡을 수 있습니다. 제목과 표를 표시하고 그림 설명도 넣을 수 있습니다.
 
-[바로 사용하기](https://readable-pdf.dokkev.com/) · [English](README.md) · [접근성 검증 현황](ACCESSIBILITY.md) · [Buy Me a Coffee](https://buymeacoffee.com/dokkev)
+[바로 사용하기](https://readable-pdf.dokkev.com/) · [English](README.md) · [접근성 검증 현황](ACCESSIBILITY.md) · [<img src="src/web/public/icons/buymeacoffee.svg" height="18" align="center" alt=""> Buy Me a Coffee](https://buymeacoffee.com/dokkev)
 
 시작 화면에서 **복지관 안내문**을 골라 보세요. 내 파일을 열지 않고도 시험할 수 있습니다.
 
@@ -54,7 +54,7 @@ npm --prefix src/web run build   # src/web/dist에 정적 파일
 
 ## 개발 후원
 
-[**Buy Me a Coffee에서 커피 한 잔 사 주기**](https://buymeacoffee.com/dokkev)
+[<img src="src/web/public/icons/buymeacoffee.svg" height="24" align="center" alt=""> **Buy Me a Coffee에서 커피 한 잔 사 주기**](https://buymeacoffee.com/dokkev)
 
 보내 주시는 커피 한 잔이 Readable PDF를 꾸준히 고치는 데 힘이 됩니다. 후원 여부와 관계없이 모든 기능을 무료로 쓸 수 있습니다. GitHub에서 별을 눌러 주시면 다른 분들이 프로젝트를 찾는 데 도움이 됩니다.
 
