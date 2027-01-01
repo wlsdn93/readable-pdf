@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import axe from 'axe-core';
 import { chromium } from 'playwright';
@@ -222,4 +223,41 @@ test('읽을 글자가 없는 쪽이 있으면 저장하기 전에 묻는다', a
   await page.locator('#dl-btn').click();
   await saved;
   assert.equal(asked.length, 2);
+});
+
+test('다시 찾아온 사람에게 새 버전을 보여 주고, 편집하는 중에는 바꾸지 않는다', async t => {
+  // 같은 주소에서 내용만 바뀌는 서버. 새 버전은 서비스 워커의 보관함 이름이 다르다
+  let version = 'one';
+  const types = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', wasm: 'application/wasm' };
+  const site = createServer(async (request, response) => {
+    const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    let body = await readFile(new URL(`../dist${path === '/' ? '/index.html' : path}`, import.meta.url)).catch(() => null);
+    if (body && path === '/') body = body.toString().replace('<head>', `<head><meta name="version" content="${version}">`);
+    if (body && path === '/sw.js') body = body.toString().replace('pdf-reading-path-', `pdf-reading-path-${version}-`);
+    response.writeHead(body ? 200 : 404, { 'content-type': types[path === '/' ? 'html' : path.split('.').pop()] || 'application/octet-stream' });
+    response.end(body);
+  });
+  await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
+  t.after(() => site.close());
+
+  const context = await browser.newContext({ locale: 'ko-KR' });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const shown = () => page.locator('meta[name=version]').getAttribute('content');
+  await page.goto(`http://127.0.0.1:${site.address().port}/`);
+  await page.waitForSelector('#offline-state:not([hidden])', { timeout: 20000 });
+
+  version = 'two';
+  await page.reload();
+  await page.waitForSelector('meta[name=version][content=two]', { state: 'attached', timeout: 20000 });
+  await page.waitForSelector('#offline-state:not([hidden])', { timeout: 20000 });
+
+  version = 'three';
+  await page.reload();
+  await page.locator('#sample-list button').first().click();
+  await page.locator('.fix').first().click();
+  await page.keyboard.type('편집 중');
+  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration()).waiting, null, { timeout: 20000 });
+  assert.equal(await shown(), 'two');
+  assert.equal(await page.locator('textarea').first().inputValue(), '편집 중');
 });

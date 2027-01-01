@@ -5,11 +5,22 @@ const FILES = __FILES__;
 const OCR_CACHE = 'readable-ocr-__OCR_VERSION__';
 const OCR_FILES = __OCR_FILES__.map((f) => new URL(f, self.location).href);
 
+// 브라우저가 잠시 보관해 둔 예전 파일이 새 버전에 섞이지 않게 서버에 다시 물어본다
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'no-cache' })))));
 });
 
-// 새 버전은 열린 창을 모두 닫은 뒤에 바뀐다. 편집하는 도중에 앱이 바뀌지 않게 하기 위해서다.
+// 새 버전은 열린 창을 모두 닫거나, 아직 아무것도 하지 않은 창이 부탁할 때 바뀐다.
+// 다른 창이 있으면 바꾸지 않는다. 그 창에서 편집하는 중일 수 있다.
+self.addEventListener('message', (event) => {
+  if (event.data !== 'update') return;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) =>
+      windows.length > 1 ? event.source.postMessage('busy') : self.skipWaiting()
+    )
+  );
+});
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches

@@ -1518,9 +1518,35 @@ offerDraft();
 
 // --- 오프라인과 설치 ---
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker
-    .register('./sw.js')
-    .then(() => navigator.serviceWorker.ready)
+  const sw = navigator.serviceWorker;
+  // 새로 고쳐도 예전 버전이 계속 나오지 않게, 아직 손대지 않은 시작 화면이면 새 버전으로 바꾼다.
+  // 파일을 고르거나 편집하기 시작했으면 다음에 열 때 바꾼다.
+  // navigator.userActivation은 새로 고쳐도 남아 있어 쓸 수 없다
+  let used = false;
+  for (const type of ['pointerdown', 'keydown', 'dragenter']) {
+    window.addEventListener(type, () => { used = true; }, { once: true, capture: true });
+  }
+  const update = (worker) => {
+    if (!sw.controller || state.pdfDoc || used) return;
+    el.app.inert = true;
+    const release = () => { el.app.inert = false; };
+    const timer = setTimeout(release, 3000);
+    sw.addEventListener('message', release, { once: true });
+    sw.addEventListener('controllerchange', () => {
+      clearTimeout(timer);
+      if (!state.pdfDoc) location.reload();
+    }, { once: true });
+    worker.postMessage('update');
+  };
+  sw.register('./sw.js')
+    .then((registration) => {
+      if (registration.waiting) update(registration.waiting);
+      registration.addEventListener('updatefound', () => {
+        const worker = registration.installing;
+        worker.addEventListener('statechange', () => { if (worker.state === 'installed') update(worker); });
+      });
+      return sw.ready;
+    })
     .then(() => { el.offlineState.hidden = false; })
     .catch((e) => console.warn('offline:', e));
 }
