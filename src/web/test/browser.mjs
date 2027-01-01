@@ -108,6 +108,7 @@ test('다운로드 차단 시 편집 내용 복구, 보관본 삭제 취소와 �
   assert.match(await page.evaluate(() => window.blocked), /_readable.pdf$/);
   assert.match(await page.locator('#status').innerText(), /다운로드를 요청/);
   await page.reload();
+  await page.locator('#draft-resume').waitFor(); // press는 버튼이 나타나기를 기다리지 않는다
   await page.locator('#draft-resume').press('Enter');
   await page.getByRole('button', { name: /복구 확인/ }).first().waitFor();
   await page.reload();
@@ -144,6 +145,7 @@ test('다른 탭에서 편집 중인 문서를 덮어쓰지 않는다', async t 
   await other.locator('textarea').first().fill('두 번째 작업');
   await other.waitForSelector('#file-error:not(:empty)');
   await page.reload();
+  await page.locator('#draft-resume').waitFor(); // press는 버튼이 나타나기를 기다리지 않는다
   await page.locator('#draft-resume').press('Enter');
   await page.getByRole('button', { name: /첫 번째 작업/ }).first().waitFor();
 });
