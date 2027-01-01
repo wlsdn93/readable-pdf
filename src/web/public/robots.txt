@@ -2,6 +2,8 @@
 User-agent: *
 Allow: /
 
+Sitemap: https://readable-pdf.dokkev.com/sitemap.xml
+
 # Please do not use this site to train AI models.
 User-agent: GPTBot
 User-agent: ClaudeBot

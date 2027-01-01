@@ -31,7 +31,7 @@ function offline() {
     ],
     closeBundle() {
       const files = readdirSync(outDir, { recursive: true, withFileTypes: true })
-        .filter((f) => f.isFile() && !['sw.js', '_headers'].includes(f.name) && !f.name.startsWith('.'))
+        .filter((f) => f.isFile() && !['sw.js', '_headers', 'og.png', 'sitemap.xml', 'robots.txt'].includes(f.name) && !f.name.startsWith('.'))
         .map((f) => join(f.parentPath, f.name))
         .sort();
       const isOcr = (f) => /[\\/]ocr[\\/]|ort-wasm|ocr\.worker/.test(f);
