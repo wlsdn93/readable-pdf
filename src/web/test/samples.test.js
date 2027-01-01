@@ -352,3 +352,48 @@ test('설명이 없는 링크에는 설명을 넣고, 있는 설명은 그대로
   const out = saved.loadPage(0).getObject().get('Annots');
   assert.deepEqual([0, 1].map((i) => out.get(i).get('Contents').asString()), ['링크: https://example.com/', 'Garden map']);
 });
+
+// 두 단, 그림과 그림 설명 글, 글자가 큰 본문. 사용자가 알려 준 문제들을 한 쪽에 모았다
+async function twoColumnsWithFigure() {
+  const doc = new mupdf.PDFDocument();
+  const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, 40, 24], false);
+  pix.clear(120);
+  const resources = doc.addObject({
+    Font: { F1: doc.addSimpleFont(new mupdf.Font('Helvetica')) },
+    XObject: { Im0: doc.addImage(new mupdf.Image(pix)) },
+  });
+  const ops = [];
+  const show = (text, x, y, size = 11) => ops.push(`BT /F1 ${size} Tf ${x} ${y} Td (${text}) Tj ET`);
+  show('River walk', 56, 780, 20);
+  const left = ['Bring water and a hat. The walk starts', 'at the north gate and we leave at nine.', 'Children are welcome with an adult.', 'Dogs must stay on a lead.'];
+  const right = ['Lunch is at noon in the meadow. Please', 'tell us about allergies first.', 'We share food, so bring something small', 'to eat in a cool box.', 'If it rains we meet in the hall. Signs', 'are posted in the right column.'];
+  left.forEach((s, i) => show(s, 56, 740 - i * 15));
+  ops.push('q 200 0 0 120 56 550 cm /Im0 Do Q');
+  show('Figure 1. The north gate', 56, 535, 10);
+  show('After lunch we walk back by the river.', 56, 510);
+  right.forEach((s, i) => show(s, 370, 740 - i * 15));
+  doc.insertPage(-1, doc.addPage([0, 0, 595, 842], 0, resources, ops.join('\n')));
+  const bytes = doc.saveToBuffer('').asUint8Array().slice();
+  return { bytes, analyses: await analyze(bytes), left, right };
+}
+
+test('본문이 커도 제목으로 보지 않고, 그림은 그 설명 글 앞에 둔다', async () => {
+  const { analyses: [a], left, right } = await twoColumnsWithFigure();
+  const nodes = a.cleanLogical;
+  assert.deepEqual(nodes.filter((n) => /^H\d/.test(n.role)).map((n) => n.str), ['River walk']);
+  const at = (s) => nodes.findIndex((n) => n.str === s);
+  const figure = nodes.findIndex((n) => n.role === 'Figure');
+  assert.equal(at('Figure 1. The north gate'), figure + 1);
+  assert.ok(at(left.at(-1)) < figure && figure < at(right[0]));
+});
+
+test('그림으로 저장해도 줄 끝의 글자가 종이 밖으로 밀려나지 않는다', async () => {
+  const { bytes, analyses, left, right } = await twoColumnsWithFigure();
+  // 한글 설명이 섞이면 영문자도 한글 글꼴로 쓴다
+  for (const alt of ['', '북문 사진']) {
+    for (const n of analyses[0].cleanLogical) if (n.role === 'Figure') n.alt = alt;
+    const saved = compileWithMupdfWasm(bytes, { title: 't', lang: 'en', analyses });
+    const text = mupdf.Document.openDocument(saved.bytes, 'application/pdf').loadPage(0).toStructuredText().asText().replace(/\s/g, '');
+    for (const s of [...left, ...right]) assert.ok(text.includes(s.replace(/\s/g, '')), `${saved.mode} ${alt}: ${s}`);
+  }
+});

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import axe from 'axe-core';
 import { chromium } from 'playwright';
+import * as mupdf from 'mupdf';
 import { preview } from 'vite';
 
 let server, browser;
@@ -191,4 +192,34 @@ test('그림 설명을 쓰는 동안은 고칠 곳에 남고, 다 써도 문서�
   // 지우면 다시 나타난다
   await page.locator('#undo-btn').click();
   await page.waitForFunction((n) => document.querySelectorAll('.fix').length === n, before);
+});
+
+test('읽을 글자가 없는 쪽이 있으면 저장하기 전에 묻는다', async t => {
+  const page = await start(t);
+  const doc = new mupdf.PDFDocument();
+  doc.insertPage(-1, doc.addPage([0, 0, 300, 400], 0, doc.newDictionary(), '0.8 g 20 20 200 200 re f'));
+  await page.locator('#file-input').setInputFiles({
+    name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(doc.saveToBuffer('').asUint8Array()),
+  });
+  await page.waitForSelector('#file-name:focus');
+  const asked = [];
+  let answer = false;
+  page.on('dialog', async (d) => {
+    asked.push(d.message());
+    await (answer ? d.accept() : d.dismiss());
+  });
+  let downloads = 0;
+  page.on('download', () => downloads++);
+
+  await page.locator('#dl-btn').click();
+  await page.waitForFunction(() => document.querySelector('#dl-btn').getAttribute('aria-disabled') !== 'true');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /1쪽/);
+  assert.equal(downloads, 0);
+
+  answer = true;
+  const saved = page.waitForEvent('download');
+  await page.locator('#dl-btn').click();
+  await saved;
+  assert.equal(asked.length, 2);
 });

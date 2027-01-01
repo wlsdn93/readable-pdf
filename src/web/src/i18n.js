@@ -4,6 +4,7 @@ export const LANGS = { en: 'English', ko: '한국어', ja: '日本語', es: 'Esp
 
 export const MESSAGES = {
   en: {
+    'save.silent': '{n} page(s) have no text, so a screen reader will read nothing there: {pages}. You can cancel and read the scanned pages first. Save anyway?',
     'privacy': 'Privacy',
     'privacy.1': 'Your documents are opened, read, and saved only in this browser. They are never sent to a server. This app has no server.',
     'privacy.2': 'This browser keeps one draft, including the PDF, even after a download. Delete it after checking the file, especially on a shared computer. Drafts over 7 days old are removed when you next open the app.',
@@ -189,6 +190,7 @@ export const MESSAGES = {
     'report.outline': 'Outline',
   },
   ko: {
+    'save.silent': '읽을 글자가 없는 쪽이 {n}쪽 있습니다: {pages}쪽. 스크린 리더가 아무것도 읽지 못합니다. 취소하고 스캔한 쪽의 글자를 먼저 읽을 수 있습니다. 그래도 저장할까요?',
     'privacy': '개인정보 안내',
     'privacy.1': '문서는 이 브라우저 안에서만 열고, 읽고, 저장합니다. 이 앱에는 서버가 없어 문서를 보낼 곳도 없습니다.',
     'privacy.2': '다운로드 후에도 이 브라우저에 원본 PDF와 편집 내용 한 건이 남습니다. 공용 기기에서는 파일을 확인한 뒤 보관본을 지워 주세요. 7일이 지나면 다음에 앱을 열 때 지웁니다.',
@@ -374,6 +376,7 @@ export const MESSAGES = {
     'report.outline': '목차',
   },
   ja: {
+    'save.silent': '読み上げる文字がないページが{n}ページあります: {pages}。キャンセルして、先にスキャンしたページの文字を読み取ることができます。このまま保存しますか？',
     'privacy': 'プライバシー',
     'privacy.1': '文書はこのブラウザーの中だけで開き、読み取り、保存します。このアプリにサーバーはなく、文書を送信することはありません。',
     'privacy.2': 'ダウンロード後も元のPDFと編集内容を1件ブラウザーに保管します。共有端末ではファイルを確認後に削除してください。7日を過ぎると次にアプリを開いたときに削除します。',
@@ -559,6 +562,7 @@ export const MESSAGES = {
     'report.outline': '目次',
   },
   es: {
+    'save.silent': 'Hay {n} página(s) sin texto para leer: {pages}. Puedes cancelar y leer antes las páginas escaneadas. ¿Guardar de todos modos?',
     'privacy': 'Privacidad',
     'privacy.1': 'Tus documentos se abren, se leen y se guardan solo en este navegador. Nunca se envían a un servidor: esta aplicación no tiene.',
     'privacy.2': 'Este navegador conserva un borrador con el PDF incluso después de descargarlo. Bórralo tras comprobar el archivo, sobre todo en equipos compartidos. Pasados 7 días se elimina al volver a abrir la aplicación.',

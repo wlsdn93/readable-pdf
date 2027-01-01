@@ -535,7 +535,7 @@ function compileUniversalDualLayerWasm(srcDoc, analyses, title, lang = 'ko-KR') 
               const tag = isHeader ? 'TH' : 'TD';
               const cx = Math.min(pageW - 10, xBase + ci * cellStep);
               parts.push(`/${tag} << /MCID ${mcid} >> BDC`);
-              parts.push(hidden.show(cleanCell, cx, y, sz));
+              parts.push(hidden.show(cleanCell, cx, y, sz, Math.min(cellStep - 2, pageW - cx - 2)));
               parts.push('EMC');
               rowCellsSpec.push({ mcid, isHeader });
               mcid++;
@@ -562,7 +562,7 @@ function compileUniversalDualLayerWasm(srcDoc, analyses, title, lang = 'ko-KR') 
             const y = Math.max(4, Math.min(pageH - 8, line.yPdf || pageH - 24));
             const sz = Math.max(6, Math.min(18, line.fontSize || 9.5));
             parts.push(`/Caption << /MCID ${mcid} >> BDC`);
-            parts.push(hidden.show(capTxt, x, y, sz));
+            parts.push(hidden.show(capTxt, x, y, sz, pageW - x - 2));
             parts.push('EMC');
             pendingTableCaption = { mcid };
             mcid++;
@@ -585,7 +585,7 @@ function compileUniversalDualLayerWasm(srcDoc, analyses, title, lang = 'ko-KR') 
           const y = Math.max(4, Math.min(pageH - 8, line.yPdf || pageH - 24));
           const sz = Math.max(6, Math.min(20, line.fontSize || 9));
           parts.push(`/${role} << /MCID ${mcid} >> BDC`);
-          parts.push(hidden.show(txt, x, y, sz));
+          parts.push(hidden.show(txt, x, y, sz, Math.min(line.width || Infinity, pageW - x - 2)));
           parts.push('EMC');
           tree.addElem(
             role,
@@ -669,7 +669,8 @@ const isCjk = (ch) => /[\u2e80-\ud7ff\uf900-\ufaff\uff00-\uffef]/.test(ch);
  * 보이지 않는 읽기용 글자. 한중일 글자는 CJK 글꼴로, 그 밖의 글자(악센트, 키릴 등)는 라틴 글꼴로 쓴다.
  */
 function createHiddenText(doc, analyses, lang) {
-  const all = analyses.flatMap((a) => a.cleanLogical.map((n) => readText(n) + (n.alt || ''))).join('');
+  // 그림은 설명만 쓴다. 화면에 보이는 그림 이름까지 세면 영어 문서도 한글 글꼴로 쓰게 된다
+  const all = analyses.flatMap((a) => a.cleanLogical.map((n) => (n.role === 'Figure' ? figureAlt(n, lang) : readText(n)))).join('');
   const script = /[가-힣]/.test(all) ? 'ko' : /[\u3040-\u30ff]/.test(all) ? 'ja' : lang.startsWith('ja') ? 'ja' : /^zh-(TW|HK|Hant)/.test(lang) ? 'zh-Hant' : 'zh-Hans';
   const cjk = [...all].some(isCjk) ? new mupdf.Font(script) : null;
   const latin = !cjk || /[\u0080-\u2e7f]/.test(all) ? new mupdf.Font('Helvetica') : null;
@@ -682,7 +683,8 @@ function createHiddenText(doc, analyses, lang) {
 
   return {
     fonts,
-    show(text, x, y, size) {
+    // room: 원래 글이 차지한 폭. 넘치면 좁혀 쓴다. 종이 밖으로 나간 글자는 읽히지 않는다
+    show(text, x, y, size, room) {
       // 같은 글꼴로 쓸 수 있는 글자끼리 묶는다. ASCII는 앞 글자의 글꼴을 따른다
       const runs = [];
       for (const ch of text) {
@@ -695,7 +697,12 @@ function createHiddenText(doc, analyses, lang) {
       const ops = runs.map((r) =>
         r.latin ? `/FReadLatin ${size.toFixed(1)} Tf <${glyphs(r.text)}> Tj` : `/FReadCjk ${size.toFixed(1)} Tf <${toUtf16BeHex(r.text)}> Tj`
       );
-      return `q BT 3 Tr 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm ${ops.join(' ')} ET Q`;
+      // 한중일 글꼴은 영문자도 한 글자 폭으로 적힌다
+      const natural = size * runs.reduce((sum, r) => sum + (r.latin
+        ? [...r.text].reduce((w, ch) => w + latin.advanceGlyph(latin.encodeCharacter(ch.codePointAt(0))), 0)
+        : r.text.length), 0);
+      const squeeze = natural > room ? `${Math.max(1, (room / natural) * 100).toFixed(2)} Tz ` : '';
+      return `q BT 3 Tr ${squeeze}1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm ${ops.join(' ')} ET Q`;
     },
     destroy() {
       cjk?.destroy();
@@ -897,7 +904,7 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
     const invisibleText = (text, node, pageObj) => {
       hidden ||= createHiddenText(doc, analyses, lang);
       addPageFonts(doc, pageObj, hidden.fonts);
-      return hidden.show(text, node.x, node.yPdf, Math.max(6, Math.min(14, node.fontSize || 10)));
+      return hidden.show(text, node.x, node.yPdf, Math.max(6, Math.min(14, node.fontSize || 10)), Math.min(node.width || Infinity, pageObj.getInheritable('MediaBox').get(2).asNumber() - node.x - 2));
     };
     for (let pIdx = 0; pIdx < numPages; pIdx++) {
       const page = doc.loadPage(pIdx);

@@ -717,19 +717,29 @@ function groupIntoLines(items) {
   return lines;
 }
 
-function inferHeadingRole(str, fontSize, isFirstHeading) {
+// 그 쪽의 본문 크기. 글자 수로 따져 한가운데에 있는 크기다. 줄이 적은 쪽은 알 수 없다
+function bodyFontSize(items) {
+  const lines = groupIntoLines(byRows(items)).filter((l) => l.fontSize > 0).sort((a, b) => a.fontSize - b.fontSize);
+  if (lines.length < 8) return 0;
+  let left = lines.reduce((sum, l) => sum + l.str.length, 0) / 2;
+  return lines.find((l) => (left -= l.str.length) <= 0)?.fontSize || 0;
+}
+
+function inferHeadingRole(str, fontSize, isFirstHeading, bodySize = 0) {
   const s = (str || '').trim();
-  if (fontSize >= 17) return 'H1';
+  // 글자가 큰 문서에서는 본문도 크다. 본문보다 커야 제목이다
+  const stands = fontSize > bodySize * 1.08;
+  if (fontSize >= 17 && stands) return 'H1';
   // 글자가 커도 문장이거나 한 줄을 가득 채우면 본문이다
   if (s.length > 45 || /[다요]\.$/.test(s)) return 'P';
   if (
-    fontSize >= 11.4 ||
+    (fontSize >= 11.4 && stands) ||
     /^[A-Z][A-Z\s&/]{2,22}$/.test(s) ||
     /^(?:\d+\.|[ⅠⅡⅢⅣⅤ]\.)\s+\S+/.test(s)
   ) {
     return isFirstHeading ? 'H1' : 'H2';
   }
-  if (fontSize >= 10.6 && s.length <= 42 && !s.startsWith('•') && !s.startsWith('-')) {
+  if (fontSize >= 10.6 && stands && s.length <= 42 && !s.startsWith('•') && !s.startsWith('-')) {
     return 'H3';
   }
   return 'P';
@@ -783,12 +793,13 @@ export function analyzeLayout(pageData) {
     classified.filter((i) => i.isFooter).sort((a, b) => b.yPdf - a.yPdf || a.x - b.x)
   );
 
+  const bodySize = bodyFontSize(nonFooter);
   const cleanLogical = [];
   let orderNo = 1;
   let seenH1 = false;
 
   const pushNode = (line, forcedRole = null, alt = '') => {
-    let role = forcedRole || (line.isTableRow ? 'P' : null) || inferHeadingRole(line.str, line.fontSize, !seenH1);
+    let role = forcedRole || (line.isTableRow ? 'P' : null) || inferHeadingRole(line.str, line.fontSize, !seenH1, bodySize);
     if (role === 'H1') seenH1 = true;
     // Prevent heading level skip (H1 -> H3 without H2)
     if (role === 'H3' && !seenH1) role = 'H2';
@@ -849,6 +860,24 @@ export function analyzeLayout(pageData) {
     }
   }
 
+  // 그림은 같은 단에서 그림보다 아래에 있는 첫 줄 앞에 넣는다. 그래야 그림과 그 설명 글이 이어진다.
+  // 글 뒤에 깔린 그림이나 여러 단에 걸친 그림은 자리를 정할 수 없으므로 맨 뒤에 둔다.
+  const placeFigure = (figure) => {
+    const right = figure.x + figure.width;
+    const lines = cleanLogical.filter((n) => n !== figure);
+    const behindText = lines.some((n) => !n.isDetectedImage && n.x + n.width / 2 > figure.x && n.x + n.width / 2 < right
+      && n.yPdf > figure.yPdf && n.yPdf < figure.yPdf + figure.height);
+    const column = assignCol(figure.x);
+    const nextColumn = Math.min(Infinity, ...nonFooter.filter((i) => i.colIdx > column).map((i) => i.x));
+    if (behindText || right > nextColumn + 6) return;
+    const same = lines.filter((n) => assignCol(n.x) === column);
+    const next = same.find((n) => n.yPdf < figure.yPdf + figure.height / 2);
+    const last = same[same.length - 1];
+    if (!last) return;
+    cleanLogical.splice(cleanLogical.indexOf(figure), 1);
+    cleanLogical.splice(next ? cleanLogical.indexOf(next) : cleanLogical.indexOf(last) + 1, 0, figure);
+  };
+
   // Append real detected bitmap images/charts as Figure nodes needing /Alt review
   const detectedImages = pageData.detectedImages || [];
   detectedImages.forEach((img, idx) => {
@@ -868,7 +897,9 @@ export function analyzeLayout(pageData) {
       'Figure',
       ''
     );
+    placeFigure(cleanLogical[cleanLogical.length - 1]);
   });
+  cleanLogical.forEach((n, i) => { n.orderNo = i + 1; });
 
   // Append detected headers/footers as Artifact items so users can inspect or toggle them
   for (const fl of footerLines) {

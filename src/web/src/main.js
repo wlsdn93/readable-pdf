@@ -1359,6 +1359,11 @@ async function savePdf() {
     const [{ compileWithMupdfWasm, measureCanvasPixelDiff }, analyses] = await Promise.all([loadCompiler(), analyzeAll()]);
     if (state.pdfDoc !== pdfDoc) return;
     if (state.revision !== revision) return showStatus(t('save.changed'));
+    // 읽을 글자가 없는 쪽을 모르고 배포하지 않게 한다. 이미 괜찮다고 한 쪽은 다시 묻지 않는다
+    const silent = findFixes().filter((f) => f.kind === 'scan').map((f) => f.page);
+    if (silent.length && !window.confirm(t('save.silent', { n: silent.length, pages: silent.slice(0, 10).join(', ') + (silent.length > 10 ? '…' : '') }))) {
+      return showStatus('');
+    }
     const title = nodesTitle(analyses) || fileName.replace(/\.pdf$/i, '');
     const { bytes, mode } = compileWithMupdfWasm(rawBytes, { title, lang: docLang, analyses });
     download(bytes, 'application/pdf', '_readable.pdf');
