@@ -8,7 +8,7 @@ import { applyStaticText, LANGS, setUiLang, t, uiLang } from './i18n.js';
 import { LINKS } from './links.js';
 import { readImage, stopOcr } from './ocr.js';
 import { buildReport, escHtml } from './report.js';
-import { canSpeak, speak, spokenText, stopSpeech } from './speech.js';
+import { localVoice, speak, spokenText, stopSpeech } from './speech.js';
 
 let compilerModule = null;
 const loadCompiler = () => (compilerModule ||= import('./compiler.js'));
@@ -97,8 +97,11 @@ function setCurrent(idx, scroll = false) {
   renderOverlay();
 }
 
-function startSpeaking() {
-  if (!canSpeak()) return showStatus(t('listen.unsupported'));
+async function startSpeaking() {
+  const { analysis, mode } = state;
+  const voice = await localVoice(state.docLang);
+  if (!voice) return showStatus(t('listen.unsupported'));
+  if (state.analysis !== analysis || state.mode !== mode) return; // 그사이 쪽이 바뀌었다
   const lines =
     state.mode === 'before'
       ? state.analysis.classified.map((it) => it.str)
@@ -114,7 +117,7 @@ function startSpeaking() {
     const { text, index } = queue[at++];
     el.speakBtn.title = t('listen.progress', { i: at, n: queue.length });
     setCurrent(index, true);
-    speak(text, state.docLang, {
+    speak(text, voice, {
       onend: () => state.speaking && next(),
       onerror: () => state.speaking && stopSpeaking(),
     });
@@ -122,11 +125,14 @@ function startSpeaking() {
   next();
 }
 
-function speakLine(idx) {
+async function speakLine(idx) {
   stopSpeaking();
   if (state.mode !== 'after') setMode('after');
   setCurrent(idx, true);
-  if (canSpeak()) speak(spokenText(nodesOf()[idx], state.docLang), state.docLang);
+  const node = nodesOf()[idx];
+  const voice = await localVoice(state.docLang);
+  if (!voice) showStatus(t('listen.unsupported'));
+  else if (state.speakingIndex === idx && nodesOf()[idx] === node) speak(spokenText(node, state.docLang), voice);
 }
 
 const JUMPS = { h: (n) => isHeadingRole(n.role), g: (n) => n.role === 'Figure', t: isTableNode };
@@ -1004,6 +1010,8 @@ function renderChrome() {
   }
   el.contactLink.href = `mailto:${LINKS.email}`;
   el.contactLink.hidden = !LINKS.email;
+  el.licenseLink.href = `${LINKS.github}/blob/main/LICENSE`;
+  el.licenseLink.hidden = !LINKS.github;
   el.support.hidden = !LINKS.github && !LINKS.coffee;
   if (!state.pdfDoc) return;
   const { info, fileName, numPages, rawBytes, docLang } = state;
@@ -1342,6 +1350,7 @@ onClick(el.reportBtn, async () => {
   showStatus(t('report.saved'));
 });
 onClick(el.ocrBtn, () => (state.ocrRun ? endOcr() : readScannedPages()));
+onClick(el.privacyBtn, () => el.privacy.showModal());
 onClick(el.dlBtn, savePdf);
 onClick(el.addLine, () => addLineAfter(null));
 onClick(el.prevPage, () => state.wantedPage > 1 && showPage(state.wantedPage - 1));

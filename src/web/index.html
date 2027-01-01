@@ -61,9 +61,12 @@
       <a class="btn" id="coffee-link" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8h11v5a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM14 9h1.5a2 2 0 0 1 0 5H14M6.5 5V3M10.5 5V3"/></svg><span data-t="support.coffee"></span></a>
     </div>
     <footer>
-      <p><span data-t="facts"></span> <span id="offline-state" data-t="facts.offline" hidden></span></p>
+      <span>© 2027 dokkev</span>
+      <a id="license-link" target="_blank" rel="noopener noreferrer" data-t="license"></a>
+      <button class="text-btn" type="button" id="privacy-btn" data-t="privacy"></button>
       <a id="contact-link" data-t="contact"></a>
       <button class="text-btn" type="button" id="install-btn" data-t="install" hidden></button>
+      <p><span data-t="facts"></span> <span id="offline-state" data-t="facts.offline" hidden></span></p>
     </footer>
   </main>
 
@@ -124,6 +127,15 @@
     </section>
   </main>
 
+  <dialog id="privacy" aria-labelledby="privacy-title">
+    <h2 id="privacy-title" data-t="privacy"></h2>
+    <p data-t="privacy.1"></p>
+    <p data-t="privacy.2"></p>
+    <p data-t="privacy.3"></p>
+    <p data-t="privacy.4"></p>
+    <p data-t="privacy.5"></p>
+    <form method="dialog"><button class="btn" data-t="close"></button></form>
+  </dialog>
   <p class="sr-only" id="announcer" role="status"></p>
   <div class="release" aria-hidden="true"><span data-t="drop.release"></span></div>
 </div>

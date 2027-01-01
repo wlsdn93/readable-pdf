@@ -1,0 +1,14 @@
+# Search engines are welcome.
+User-agent: *
+Allow: /
+
+# Please do not use this site to train AI models.
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: Bytespider
+User-agent: Meta-ExternalAgent
+User-agent: Amazonbot
+Disallow: /

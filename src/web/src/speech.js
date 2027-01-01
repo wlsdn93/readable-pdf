@@ -83,17 +83,28 @@ export function spokenText(node, lang) {
   return `${under}${(isTableNode(node) ? words.table : words[node.role]) || ''}${text}`;
 }
 
-export const canSpeak = () => 'speechSynthesis' in window;
-export const stopSpeech = () => canSpeak() && window.speechSynthesis.cancel();
+const synth = window.speechSynthesis;
+export const stopSpeech = () => synth?.cancel();
 
-export function speak(text, lang, { onend, onerror } = {}) {
+// 이 컴퓨터에 설치된 음성만 쓴다. 브라우저가 주는 온라인 음성은 읽을 글을 그 회사 서버로 보낸다.
+export async function localVoice(lang) {
+  if (!synth) return null;
+  if (!synth.getVoices().length) {
+    await new Promise((resolve) => {
+      synth.addEventListener('voiceschanged', resolve, { once: true });
+      setTimeout(resolve, 1000);
+    });
+  }
+  const own = synth.getVoices().filter((v) => v.localService && v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
+  return own.find((v) => v.default) || own[0] || null;
+}
+
+export function speak(text, voice, { onend, onerror } = {}) {
   const utter = new SpeechSynthesisUtterance(text);
-  const voices = window.speechSynthesis.getVoices();
-  const voice = voices.find((v) => v.lang?.toLowerCase().startsWith(lang.slice(0, 2)));
-  if (voice) utter.voice = voice;
-  utter.lang = lang;
+  utter.voice = voice;
+  utter.lang = voice.lang;
   utter.rate = 1.12;
   utter.onend = onend || null;
   utter.onerror = onerror || null;
-  window.speechSynthesis.speak(utter);
+  synth.speak(utter);
 }
