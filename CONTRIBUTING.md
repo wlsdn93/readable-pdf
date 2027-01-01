@@ -46,3 +46,17 @@ npm --prefix src/web run build
 4. **파일을 밖으로 보내지 않습니다.** 문서를 서버로 보내는 기능이나 분석 도구를 넣지 않습니다. `vite.config.js`의 보안 정책(CSP)을 느슨하게 하는 변경은 받지 않습니다.
 
 기여한 코드는 이 프로젝트와 같은 AGPL-3.0-or-later로 배포됩니다.
+
+## Accessibility testing / 접근성 시험
+
+[Try a sample and report what happened / 예시로 시험하고 결과 알리기](ACCESSIBILITY.md)
+
+Please add the browser checks below after building if you change the interface, downloads or drafts. 화면, 다운로드, 보관 기능을 바꾸면 빌드 후 아래 시험을 실행해 주세요.
+
+```sh
+cd src/web
+npx playwright install --only-shell chromium
+npm run test:browser
+```
+
+[Community guidelines / 참여 약속](CODE_OF_CONDUCT.md) · [Private security reports / 보안 제보](SECURITY.md)

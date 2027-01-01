@@ -1,0 +1,23 @@
+name: Incorrect PDF reading order or content
+description: Report a problem with text, headings, tables or descriptions
+title: "[Reading] "
+body:
+  - type: markdown
+    attributes:
+      value: "Issues are public. Describe the layout or use a built-in sample. Do not upload private documents."
+  - type: textarea
+    id: actual
+    attributes:
+      label: What kind of document was it and how was it read?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: How should it be read?
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Operating system, PDF reader, assistive technology and versions if known

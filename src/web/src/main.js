@@ -249,7 +249,6 @@ async function readInfo(pdfDoc) {
 }
 
 async function openPdf(bytes, name, resume = null) {
-  if (state.dirty && !window.confirm(t('confirm.discard'))) return;
   el.fileError.textContent = '';
   // 먼저 열어 보고, 성공했을 때만 지금 문서를 바꾼다
   let pdfDoc;
@@ -262,7 +261,12 @@ async function openPdf(bytes, name, resume = null) {
     el.fileError.textContent = t(err?.name === 'PasswordException' ? 'error.password' : 'error.broken', { name });
     return;
   }
-  if (state.dirty) await dropDraft();
+  if (!resume && (state.dirty || !el.draft.hidden)) {
+    if (!window.confirm(t('confirm.discard')) || !(await dropDraft())) {
+      await pdfDoc.destroy();
+      return;
+    }
+  }
   hideDraftOffer();
   endOcr();
   stopSpeaking();
@@ -277,9 +281,9 @@ async function openPdf(bytes, name, resume = null) {
   showStatus('');
   const first = resume?.currentPage || 1;
   state.docLang = resume?.docLang || guessLanguage([await analyzePage(first)], info.lang || uiLang);
-  el.app.dataset.view = 'edit';
   renderChrome();
   await showPage(first);
+  el.app.dataset.view = 'edit';
   window.scrollTo(0, 0);
   el.fileName.focus({ preventScroll: true });
   announce(t('opened', { name }));
@@ -328,7 +332,8 @@ async function timeTravel(from, to, verb) {
   state.sel = snap.sel;
   touch();
   if (state.mode !== 'after') setMode('after');
-  renderEdits();
+  const focus = el.tagList.contains(document.activeElement);
+  renderEdits(focus && { node: state.sel.at(-1) || nodesOf()[0], kind: 'row' });
   announce(t(verb, { what: snap.label }));
 }
 const undo = () => timeTravel(state.history, state.future, 'undone');
@@ -579,33 +584,46 @@ async function keepDraft() {
     if (state.draftId === id) Object.assign(state, { keptRevision: revision, keptPage: currentPage });
   } catch (e) {
     console.warn('draft:', e);
+    el.fileError.textContent = t('draft.failed');
     if (file && state.draftId === id) state.draftId = null;
   }
 }
 
-function dropDraft() {
+async function dropDraft() {
+  try {
+    const id = state.draftId || el.draft.dataset.id;
+    if (id) await clearDraft(id);
+  } catch {
+    el.fileError.textContent = t('draft.deleteFailed');
+    return false;
+  }
   clearTimeout(draftTimer);
   state.dirty = false;
   state.draftId = null;
-  return clearDraft().catch(() => {});
+  el.removeDraft.hidden = true;
+  return true;
 }
 
 // 버튼에 걸어 둔 함수가 PDF를 계속 붙들지 않게 함께 푼다
 function hideDraftOffer() {
   el.draft.hidden = true;
+  delete el.draft.dataset.id;
   el.draftResume.onclick = el.draftDelete.onclick = null;
 }
 
 async function offerDraft() {
-  const draft = await loadDraft().catch(() => null);
+  const draft = await loadDraft().catch(() => {
+    el.fileError.textContent = t('draft.failed');
+  });
   if (!draft || state.pdfDoc) return;
   const when = new Intl.DateTimeFormat(uiLang, { dateStyle: 'medium', timeStyle: 'short' }).format(draft.edits.savedAt);
   el.draftText.textContent = t('draft.found', { name: draft.file.name, when });
+  el.draft.dataset.id = draft.edits.id;
   el.draft.hidden = false;
   el.draftResume.onclick = () => openPdf(draft.file.bytes, draft.file.name, draft.edits);
   el.draftDelete.onclick = async () => {
+    if (!window.confirm(t('draft.confirm')) || !(await dropDraft())) return;
     hideDraftOffer();
-    await dropDraft();
     el.chooseBtn.focus();
     announce(t('draft.deleted'));
   };
@@ -864,14 +882,14 @@ function makeEditor(group, rowText) {
         kind: 'header', pressed: Boolean(one.isHeaderRow),
       });
     }
-    if (one.drawn && one.role !== 'Figure') act('ocr.region', () => readRegion(one));
+    if (one.drawn && one.role !== 'Figure') act('ocr.region', () => readRegion(one), { kind: 'ocr' });
     act('edit.add', () => addLineAfter(one));
     if (one.added && !one.grouped) {
       const near = list[last - 1] || list[last + 1];
       act('edit.remove', () => edit(t('did.remove'), () => {
         list.splice(last, 1);
         state.sel = [];
-      }, near && { node: near, kind: 'row' }));
+      }, { node: near, kind: 'row' }));
     }
     if (one.role !== 'Artifact') act('listen.line', () => speakLine(last));
   }
@@ -923,7 +941,7 @@ function renderLines(focus = null) {
   el.empty.hidden = list.length > 0;
   if (focus) {
     const li = el.tagList.children[list.indexOf(focus.node)];
-    (li?.querySelector(`[data-kind="${focus.kind}"]`) || li?.querySelector('.row'))?.focus({ preventScroll: true });
+    (li?.querySelector(`[data-kind="${focus.kind}"]`) || li?.querySelector('.row') || el.addLine).focus();
   }
 }
 
@@ -963,6 +981,7 @@ function renderAll(animate = false) {
   document.querySelectorAll('[data-mode-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modeBtn === state.mode)));
   el.app.classList.toggle('show-path', state.eye);
   el.pathToggle.checked = state.eye;
+  el.regionBtn.hidden = before;
   el.rawList.hidden = !before;
   el.tagList.hidden = before;
   if (before) {
@@ -1008,6 +1027,9 @@ function renderChrome() {
     link.href = url;
     link.hidden = !url;
   }
+  el.feedbackLink.href = `${LINKS.github}/issues/new?template=accessibility.yml`;
+  el.contributeLink.href = `${LINKS.github}/blob/main/CONTRIBUTING.md`;
+  el.feedbackLink.hidden = el.contributeLink.hidden = !LINKS.github;
   el.contactLink.href = `mailto:${LINKS.email}`;
   el.contactLink.hidden = !LINKS.email;
   el.licenseLink.href = `${LINKS.github}/blob/main/LICENSE`;
@@ -1027,6 +1049,8 @@ function renderChrome() {
 
 function showStatus(text) {
   el.status.textContent = text;
+  if (text && el.dlBtn === document.activeElement) el.status.scrollIntoView({ block: 'nearest' });
+  el.removeDraft.hidden = true;
 }
 
 // 종이는 어두운 화면에서도 흰색이라, 길의 색은 테마를 따르지 않는다
@@ -1265,10 +1289,17 @@ function enablePagePicking() {
 // 줄 목록에 초점이 있을 때의 단축키
 function onListKey(e) {
   const row = e.target.closest('.row');
-  if (!row || ((e.metaKey || e.ctrlKey) && !e.altKey)) return;
+  if (!row) return;
   const node = nodeOfRow(row);
   const list = nodesOf();
   const focus = { node, kind: 'row' };
+  if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      pick(node, e, { focus });
+    }
+    return;
+  }
   const dir = { ArrowUp: -1, ArrowDown: 1 }[e.key];
   const role = { 1: 'H1', 2: 'H2', 3: 'H3', 0: 'P', Delete: 'Artifact', Backspace: 'Artifact' }[e.key];
   if (dir && e.altKey) {
@@ -1306,18 +1337,24 @@ async function savePdf() {
   try {
     const { pdfDoc, rawBytes, fileName, docLang, numPages, revision } = state;
     const [{ compileWithMupdfWasm, measureCanvasPixelDiff }, analyses] = await Promise.all([loadCompiler(), analyzeAll()]);
+    if (state.pdfDoc !== pdfDoc) return;
+    if (state.revision !== revision) return showStatus(t('save.changed'));
     const title = nodesTitle(analyses) || fileName.replace(/\.pdf$/i, '');
     const { bytes, mode } = compileWithMupdfWasm(rawBytes, { title, lang: docLang, analyses });
     download(bytes, 'application/pdf', '_readable.pdf');
-    if (state.revision === revision) await dropDraft(); // 공용 컴퓨터에 문서가 남지 않게 보관본을 지운다
+    // 다운로드 요청만으로는 디스크에 저장됐는지 알 수 없다.
+    await keepDraft();
 
     const parts = [t('saved', { size: formatBytes(bytes.byteLength) })];
+    if (state.dirty && state.draftId) parts.push(t('draft.check'));
     const diff = await measureCanvasPixelDiff(pdfDoc, bytes, pdfjsLib).catch((e) => console.warn(e));
     if (diff) parts.push(t(diff.pages < numPages ? 'saved.matchFirst' : 'saved.match', { n: diff.pages, percent: diff.matchPercent }));
     if (mode !== 'pure-vector') parts.push(t('saved.raster'));
     const left = findFixes().length;
     if (left) parts.push(t('saved.left', { n: left }));
+    if (state.pdfDoc !== pdfDoc || state.revision !== revision) return;
     showStatus(parts.join(' '));
+    el.removeDraft.hidden = !state.dirty || !state.draftId || state.keptRevision !== revision;
   } catch (err) {
     console.error(err);
     showStatus(t('save.failed', { why: err.message }));
@@ -1352,6 +1389,28 @@ onClick(el.reportBtn, async () => {
 onClick(el.ocrBtn, () => (state.ocrRun ? endOcr() : readScannedPages()));
 onClick(el.privacyBtn, () => el.privacy.showModal());
 onClick(el.dlBtn, savePdf);
+onClick(el.removeDraft, async () => {
+  if (!window.confirm(t('draft.confirm')) || !(await dropDraft())) return;
+  showStatus(t('draft.deleted'));
+  el.dlBtn.focus();
+});
+onClick(el.regionBtn, () => el.region.showModal());
+onClick(el.regionCancel, () => el.region.close());
+el.regionForm.addEventListener('input', () => {
+  const { left, top, width, height } = el.regionForm.elements;
+  width.max = 100 - left.valueAsNumber;
+  height.max = 100 - top.valueAsNumber;
+});
+el.regionForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const { left, top, width, height } = el.regionForm.elements;
+  const page = state.analysis;
+  el.region.close();
+  addRegion({
+    x: left.valueAsNumber * page.width / 100, y: top.valueAsNumber * page.height / 100,
+    width: width.valueAsNumber * page.width / 100, height: height.valueAsNumber * page.height / 100,
+  });
+});
 onClick(el.addLine, () => addLineAfter(null));
 onClick(el.prevPage, () => state.wantedPage > 1 && showPage(state.wantedPage - 1));
 onClick(el.nextPage, () => state.wantedPage < state.numPages && showPage(state.wantedPage + 1));
@@ -1413,7 +1472,7 @@ el.panel.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keydown', (e) => {
   // 글을 쓰는 중에는 브라우저의 되돌리기를 그대로 쓴다
-  if (!(e.metaKey || e.ctrlKey) || e.target.tagName === 'TEXTAREA') return;
+  if (!(e.metaKey || e.ctrlKey) || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
   const key = e.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
   e.preventDefault();
@@ -1429,6 +1488,7 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 renderChrome();
+el.app.inert = false;
 offerDraft();
 
 // --- 오프라인과 설치 ---

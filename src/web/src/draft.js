@@ -26,21 +26,31 @@ async function run(mode, work) {
   }
 }
 
-// file은 문서를 열고 처음 보관할 때만 넘긴다. 고칠 때마다 PDF 전체를 다시 쓰지 않는다.
+// 다른 탭에서 시작한 문서를 덮어쓰거나 지우지 않는다.
+function updateDraft(id, change) {
+  return run('readwrite', (store) => {
+    const request = store.get('edits');
+    request.onsuccess = () => {
+      if (request.result?.id !== id) store.transaction.abort();
+      else change(store);
+    };
+  });
+}
+
 export const saveDraft = (edits, file = null) =>
-  run('readwrite', (store) => {
+  updateDraft(file ? undefined : edits.id, (store) => {
     if (file) store.put(file, 'file');
     store.put({ ...edits, shape: SHAPE, savedAt: Date.now() }, 'edits');
   });
 
-export const clearDraft = () => run('readwrite', (store) => void store.clear());
+export const clearDraft = (id) => updateDraft(id, (store) => store.clear());
 
 export async function loadDraft() {
   const edits = (await run('readonly', (store) => store.get('edits'))).result;
   if (!edits) return null;
   const file = (await run('readonly', (store) => store.get('file'))).result;
   if (edits.shape !== SHAPE || edits.id !== file?.id || Date.now() - edits.savedAt > KEEP_MS) {
-    await clearDraft();
+    await clearDraft(edits.id);
     return null;
   }
   return { file, edits };

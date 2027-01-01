@@ -1,12 +1,14 @@
 # Readable PDF
 
-**Make any PDF readable with a screen reader.** Drop a file, fix what needs fixing, save. The page looks exactly the same; what changes is how it is read aloud: order, headings, tables, and image descriptions.
+**Help blind readers follow a PDF with a screen reader.** If a newsletter jumps from one column to another, you can put the paragraphs back in order before sharing it. You can also mark headings, fix tables and describe images.
 
-[한국어 안내](README.ko.md)
+[Open Readable PDF](https://readable-pdf.dokkev.com/) · [한국어 안내](README.ko.md) · [Accessibility checks](ACCESSIBILITY.md) · [Buy Me a Coffee](https://buymeacoffee.com/dokkev)
+
+Try the Community garden guide on the start page without opening a personal file.
 
 - **Runs 100% in your browser.** There is no server. Builds ship with a security policy (CSP) that blocks sending anything to other servers.
 - **Works offline.** Open it once and it keeps working without a connection. You can install it as an app (PWA).
-- **Keeps your edits.** Unfinished work is stored in your browser, and removed when you save the PDF or after 7 days.
+- **One local draft.** The original PDF and edits stay in this browser even after downloading. On a shared computer, check the downloaded file and delete the draft before leaving. The app clears drafts older than seven days when it next opens.
 - **Free and open source, for the public good.** No sign-up, no ads.
 
 | Original | Fixed |
@@ -24,7 +26,9 @@
 - Read scanned pages (OCR) in Korean and English, on your own computer
 - Listen to the result, and undo anything
 
-Everything can be done from the keyboard.
+Use Tab to reach a line and Enter to edit it. Shift + ↑ or ↓ selects a range. Alt + ↑ or ↓ moves it. To add missing content without dragging, choose **Add a missing area** and enter its position and size as percentages of the page.
+
+[Report an accessibility issue](https://github.com/wlsdn93/readable-pdf/issues/new?template=accessibility.yml) or [email us](mailto:contact@dokkev.com) without a GitHub account. Public reports need no private files.
 
 ## Run it
 
@@ -65,7 +69,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to report a document that reads wrong, ad
 
 ## Support
 
-A star helps others find this. If you would like to chip in, [buy me a coffee](https://buymeacoffee.com/dokkev), and I’ll keep making more things that do some good in the world.
+[**Buy Me a Coffee**](https://buymeacoffee.com/dokkev) to support my work on Readable PDF. All features are free whether you donate or not. A GitHub star helps others find the project.
+
+[Community guidelines](CODE_OF_CONDUCT.md) · [Report a security problem privately](SECURITY.md)
 
 ## Contact
 

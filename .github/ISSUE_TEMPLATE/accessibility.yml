@@ -1,0 +1,22 @@
+name: 접근성 문제 알리기 / Accessibility barrier
+description: 편집기나 저장한 PDF 이용이 어렵나요? / Trouble using the editor or reading its output?
+title: "[Accessibility] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        공개 글입니다. 개인정보, 문서 원본, 민감한 화면이나 낭독 기록은 올리지 마세요. 예시 이름과 설명만으로도 충분합니다.
+        This is public. Leave out personal details, original files, sensitive screenshots and speech logs. A sample name and a description are enough.
+        GitHub 없이 제보 / Email without GitHub — contact@dokkev.com
+  - type: textarea
+    id: task
+    attributes:
+      label: 무엇을 하다가 어디서 막혔나요? / What were you trying to do and where did you get stuck?
+      description: 예시 이름, 누른 키, 실제로 들린 내용과 기대한 결과 / Sample, keys pressed, what happened and what you expected
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 사용 환경 / Setup
+      placeholder: Windows 11, NVDA, Firefox, Acrobat Reader
