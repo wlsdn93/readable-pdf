@@ -88,7 +88,7 @@ export function openPdfJsDocument(pdfjsLib, bytes, extraOpts = {}) {
 function assembleHorizontalCells(rawItems) {
   if (!rawItems.length) return [];
   // Sort by baseline Y (top-to-bottom), then X (left-to-right)
-  const sorted = [...rawItems].sort((a, b) => {
+  const sorted = rawItems.toSorted((a, b) => {
     if (Math.abs(a.yPdf - b.yPdf) <= 2.2) return a.x - b.x;
     return b.yPdf - a.yPdf;
   });
@@ -114,7 +114,7 @@ function assembleHorizontalCells(rawItems) {
   }
 
   // Restore original stream order index ranking for "고치기 전" visualization
-  const byStream = [...cells].sort((a, b) => a.streamIndex - b.streamIndex);
+  const byStream = cells.toSorted((a, b) => a.streamIndex - b.streamIndex);
   byStream.forEach((c, idx) => {
     c.streamIndex = idx;
   });
@@ -518,7 +518,7 @@ function isOneTableAcross(items, splitX) {
 function buildCleanTableLines(regionItems, regionLeftX, vLines = []) {
   if (!regionItems.length) return [];
 
-  const sorted = [...regionItems].sort((a, b) => b.yPdf - a.yPdf || a.x - b.x);
+  const sorted = regionItems.toSorted((a, b) => b.yPdf - a.yPdf || a.x - b.x);
   const consumed = new Set();
   const merged = [];
 
@@ -588,7 +588,7 @@ function buildCleanTableLines(regionItems, regionLeftX, vLines = []) {
   }
 
   // 3. Group into horizontal table rows (Y tolerance 5.5pt) and join cells left-to-right
-  const byY = [...collapsed].sort((a, b) => b.yPdf - a.yPdf || a.x - b.x);
+  const byY = collapsed.toSorted((a, b) => b.yPdf - a.yPdf || a.x - b.x);
   const rows = [];
   for (const it of byY) {
     const last = rows[rows.length - 1];
@@ -694,7 +694,7 @@ function buildCleanTableLines(regionItems, regionLeftX, vLines = []) {
 // 위에서 아래로, 같은 줄이면 왼쪽에서 오른쪽으로. 같은 줄의 글자도 높이가 조금씩 다를 수 있다.
 function byRows(items) {
   const rows = [];
-  for (const it of [...items].sort((a, b) => b.yPdf - a.yPdf)) {
+  for (const it of items.toSorted((a, b) => b.yPdf - a.yPdf)) {
     const row = rows[rows.length - 1];
     if (row && row[0].yPdf - it.yPdf <= 3) row.push(it);
     else rows.push([it]);
