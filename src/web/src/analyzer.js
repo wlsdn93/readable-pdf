@@ -717,6 +717,9 @@ function groupIntoLines(items) {
   return lines;
 }
 
+// "Figure 1", "그림 2"처럼 번호가 붙은 그림 설명 글
+const CAPTION_RE = /^[<[(（【]?\s*(?:fig(?:ure|ura)?|image|imagen|photo|foto|picture|그림|사진|図|写真)\s*\.?\s*\d+/i;
+
 // 그 쪽의 본문 크기. 글자 수로 따져 한가운데에 있는 크기다. 줄이 적은 쪽은 알 수 없다
 function bodyFontSize(items) {
   const lines = groupIntoLines(byRows(items)).filter((l) => l.fontSize > 0).sort((a, b) => a.fontSize - b.fontSize);
@@ -862,9 +865,28 @@ export function analyzeLayout(pageData) {
 
   // 그림은 같은 단에서 그림보다 아래에 있는 첫 줄 앞에 넣는다. 그래야 그림과 그 설명 글이 이어진다.
   // 글 뒤에 깔린 그림이나 여러 단에 걸친 그림은 자리를 정할 수 없으므로 맨 뒤에 둔다.
+  const detectedImages = pageData.detectedImages || [];
+  const captioned = new Set();
   const placeFigure = (figure) => {
     const right = figure.x + figure.width;
     const lines = cleanLogical.filter((n) => n !== figure);
+
+    // 번호가 붙은 설명 글이 바로 곁에 있으면 그 글과 잇는다. 여러 단에 걸치거나 글이 겹쳐도 짝을 알 수 있다
+    const top = figure.yPdf + figure.height;
+    const gap = (n) => Math.max(0, figure.yPdf - n.yPdf, n.yPdf - top);
+    const captions = lines.filter((n) => !n.isDetectedImage && !n.cells && CAPTION_RE.test(n.str));
+    // 그림도 설명 글도 하나뿐이면 옆으로 어긋나 있어도 짝이 분명하다
+    const onlyPair = captions.length === 1 && detectedImages.length === 1;
+    const [caption] = captions
+      .filter((n) => !captioned.has(n) && gap(n) <= 36 && (onlyPair || (n.x < right && n.x + n.width > figure.x)))
+      .sort((a, b) => gap(a) - gap(b));
+    if (caption) {
+      captioned.add(caption);
+      cleanLogical.splice(cleanLogical.indexOf(figure), 1);
+      cleanLogical.splice(cleanLogical.indexOf(caption) + (caption.yPdf >= top ? 1 : 0), 0, figure);
+      return;
+    }
+
     const behindText = lines.some((n) => !n.isDetectedImage && n.x + n.width / 2 > figure.x && n.x + n.width / 2 < right
       && n.yPdf > figure.yPdf && n.yPdf < figure.yPdf + figure.height);
     const column = assignCol(figure.x);
@@ -879,7 +901,6 @@ export function analyzeLayout(pageData) {
   };
 
   // Append real detected bitmap images/charts as Figure nodes needing /Alt review
-  const detectedImages = pageData.detectedImages || [];
   detectedImages.forEach((img, idx) => {
     pushNode(
       {

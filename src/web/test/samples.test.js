@@ -397,3 +397,27 @@ test('그림으로 저장해도 줄 끝의 글자가 종이 밖으로 밀려나�
     for (const s of [...left, ...right]) assert.ok(text.includes(s.replace(/\s/g, '')), `${saved.mode} ${alt}: ${s}`);
   }
 });
+
+test('그림이 여러 단에 걸치거나 설명 글과 겹쳐도 설명 글 옆에서 읽는다', () => {
+  const line = (str, x, yPdf, width = 200) => ({ str, x, yPdf, yTop: 842 - yPdf - 11, width, height: 11, fontSize: 11 });
+  const read = (image, captions) => {
+    const left = Array.from({ length: 7 }, (_, i) => line(`Left column line ${i + 1} of the text`, 50, 740 - i * 15));
+    const right = Array.from({ length: 6 }, (_, i) => line(`Right column line ${i + 1} of the text`, 320, 740 - i * 15));
+    const items = [line('Test document', 50, 780, 120), ...left, ...captions, ...right].map((it, streamIndex) => ({ ...it, streamIndex }));
+    const images = [image].flat().map((i) => ({ ...i, yTop: 842 - i.yPdf - i.height }));
+    return analyzeLayout({ width: 595, height: 842, items, detectedImages: images }).cleanLogical
+      .map((n) => (n.role === 'Figure' ? `[${Math.round(n.x)}]` : n.str));
+  };
+  const near = (list, a, b) => assert.equal(list.indexOf(b), list.indexOf(a) + 1, `${a} > ${b}: ${list.join(' / ')}`);
+  const caption = (yPdf, str = 'Figure 1. A picture', x = 55) => line(str, x, yPdf, 100);
+
+  near(read({ x: 50, yPdf: 430, width: 495, height: 160 }, [caption(416)]), '[50]', 'Figure 1. A picture'); // 두 단에 걸친 그림
+  near(read({ x: 50, yPdf: 430, width: 220, height: 140 }, [caption(435)]), '[50]', 'Figure 1. A picture'); // 그림 안쪽 아래
+  near(read({ x: 50, yPdf: 430, width: 220, height: 140 }, [caption(576, '그림 1. 약도')]), '그림 1. 약도', '[50]'); // 그림 위
+  const two = read([{ x: 50, yPdf: 450, width: 200, height: 100 }, { x: 52, yPdf: 300, width: 200, height: 100 }], [caption(436), caption(286, 'Figure 2. Another')]);
+  near(two, '[50]', 'Figure 1. A picture');
+  near(two, '[52]', 'Figure 2. Another');
+  near(read({ x: 180, yPdf: 430, width: 300, height: 160 }, [caption(416)]), '[180]', 'Figure 1. A picture'); // 옆으로 어긋난 설명 글
+  // 본문에서 그림을 언급한 것은 설명 글이 아니다
+  assert.equal(read({ x: 50, yPdf: 430, width: 495, height: 160 }, [caption(416, 'See Figure 1 for the map')]).at(-1), '[50]');
+});
