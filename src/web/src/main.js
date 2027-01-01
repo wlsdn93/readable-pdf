@@ -68,6 +68,9 @@ function formatBytes(n) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 const announce = (text) => { el.announcer.textContent = text; };
+// 쓰고 있는 칸. 첫 글자만 적어도 끝난 일로 치지 않도록, 칸을 벗어날 때까지 고칠 곳에 남긴다
+let writing = null;
+const isBeingWritten = (n) => writing?.id === n.id && document.activeElement === writing.input;
 const isMissingAlt = (n) => n.role === 'Figure' && !(n.alt || '').trim();
 const isBlankAdded = (n) => Boolean(n.added && n.role !== 'Figure' && !readText(n).trim());
 const isImage = (n) => Boolean(n.isDetectedImage || n.grouped);
@@ -650,13 +653,13 @@ function findFixes() {
     }
     readable++;
     headings += active.filter((n) => isHeadingRole(n.role)).length;
-    active.filter(isBlankAdded).forEach((n) => add(page, 'text', t('fix.text'), n, false));
+    active.filter((n) => isBlankAdded(n) || (n.added && n.role !== 'Figure' && isBeingWritten(n))).forEach((n) => add(page, 'text', t('fix.text'), n, false));
     const read = active.filter((n) => n.ocr);
     if (read.length) {
       const unsure = read.filter((n) => n.sure < UNSURE);
       add(page, 'ocr', unsure.length ? t('fix.ocrUnsure', { n: unsure.length }) : t('fix.ocr'), unsure[0] || read[0]);
     }
-    const noAlt = active.filter(isMissingAlt);
+    const noAlt = active.filter((n) => isMissingAlt(n) || (n.role === 'Figure' && isBeingWritten(n)));
     if (noAlt.length) add(page, 'alt', t('fix.alt', { n: noAlt.length }), noAlt[0], false);
     for (const n of active) {
       const text = readText(n).trim();
@@ -688,6 +691,8 @@ function renderFixes(focusKey = null) {
       : fixes.length ? t('fixes', { n: fixes.length }) : t('fixes.none');
   const done = [...state.confirmed].filter((k) => k.startsWith('page:')).length;
   el.panelNote.textContent = numPages > 1 && state.mode === 'after' ? t('page.checked', { done, n: numPages }) : '';
+
+  el.panelReview.hidden = scanned < numPages || fixes.length > 0;
 
   const LIMIT = 6;
   el.fixes.replaceChildren(
@@ -725,7 +730,7 @@ function renderFixes(focusKey = null) {
   }
   el.fixes.hidden = !fixes.length;
   renderOcr();
-  if (focusKey) ([...el.fixes.querySelectorAll('.fix')].find((b) => b.dataset.key === focusKey) || el.dlBtn).focus();
+  if (focusKey) ([...el.fixes.querySelectorAll('.fix')].find((b) => b.dataset.key === focusKey) || el.fixes.querySelector('.fix') || el.dlBtn).focus();
 }
 
 // --- 편집 칸 ---
@@ -751,14 +756,28 @@ function fillRowText(target, node) {
 }
 
 // 글자마다 보관하되, 되돌리기에는 한 번 쓴 묶음을 하나로 남긴다
-function makeTextInput({ value, kind, label, rows, undoLabel, apply, onEnter }) {
+function makeTextInput({ node = null, value, kind, label, rows, undoLabel, apply, onEnter }) {
   const wrap = document.createElement('label');
   wrap.className = 'field';
   const input = document.createElement('textarea');
   Object.assign(input, { rows, value });
+  const wasEmpty = !value.trim();
   input.dataset.kind = kind;
   let recorded = false;
+  const settle = () => {
+    if (writing?.input !== input) return;
+    writing = null;
+    if (state.mode !== 'after') return;
+    renderFixes(el.fixes.contains(document.activeElement) ? document.activeElement.dataset.key || 'next' : null);
+  };
+  input.addEventListener('blur', () => {
+    // 목록의 단추를 누르는 중이면 누르기가 끝난 뒤에 목록을 새로 그린다
+    if (el.fixes.matches(':active')) document.addEventListener('pointerup', () => setTimeout(settle), { once: true });
+    else setTimeout(settle);
+  });
   input.addEventListener('input', () => {
+    // 비어 있던 칸에 쓰기 시작할 때만 붙잡아 둔다
+    if (wasEmpty && node) writing = { input, id: node.id };
     if (!recorded) record(undoLabel);
     recorded = true;
     apply(input.value.replace(/\n/g, ' '));
@@ -797,7 +816,7 @@ function makeContentFields(node, rowText) {
   const toRow = () => renderLines({ node, kind: 'row' });
   const field = (opts) =>
     box.append(makeTextInput({
-      onEnter: toRow, undoLabel: t('did.text'), rows: 2, ...opts,
+      node, onEnter: toRow, undoLabel: t('did.text'), rows: 2, ...opts,
       apply: (v) => {
         opts.apply(v);
         fillRowText(rowText, node);
@@ -991,6 +1010,7 @@ function renderAll(animate = false) {
     el.fixes.hidden = true;
     renderOcr();
     el.panelNote.textContent = '';
+    el.panelReview.hidden = true;
     el.panelTitle.textContent = a.hasInterleaving ? t('before.jumps', { n: a.interleaveJumps }) : t('before.fine');
   } else {
     renderLines();

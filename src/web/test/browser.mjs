@@ -159,3 +159,34 @@ test('키보드로 지정한 영역에 실제 OCR 실행', async t => {
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('textarea:focus')?.value.trim(), null, { timeout: 30000 });
 });
+
+test('그림 설명을 쓰는 동안은 고칠 곳에 남고, 다 써도 문서가 검증됐다고 말하지 않는다', async t => {
+  const page = await start(t);
+  const fixes = page.locator('.fix');
+  const open = async () => {
+    await page.locator('#sample-list button').first().click();
+    await fixes.first().click();
+    await page.waitForFunction(() => document.activeElement?.dataset.kind === 'alt');
+  };
+  await open();
+  const before = await fixes.count();
+  await page.keyboard.type('가');
+  assert.equal(await fixes.count(), before);
+  assert.ok(await page.locator('#panel-review').isHidden());
+
+  // 쓰던 칸에서 곧바로 같은 항목을 눌러도 눌린다
+  await fixes.first().click();
+  await page.waitForFunction(() => document.activeElement?.dataset.kind === 'alt');
+
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((n) => document.querySelectorAll('.fix').length === n - 1, before);
+  if (before === 1) {
+    assert.equal(await page.locator('#panel-title').textContent(), '자동으로 찾은 문제가 없습니다');
+    assert.ok(await page.locator('#panel-review').isVisible());
+  }
+  await audit(page);
+
+  // 지우면 다시 나타난다
+  await page.locator('#undo-btn').click();
+  await page.waitForFunction((n) => document.querySelectorAll('.fix').length === n, before);
+});
