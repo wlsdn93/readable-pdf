@@ -31,7 +31,7 @@ function offline() {
     ],
     closeBundle() {
       const files = readdirSync(outDir, { recursive: true, withFileTypes: true })
-        .filter((f) => f.isFile() && !['sw.js', '_headers', 'og.png', 'sitemap.xml', 'robots.txt'].includes(f.name) && !f.name.startsWith('.'))
+        .filter((f) => f.isFile() && !['sw.js', '_headers', '404.html', 'og.png', 'sitemap.xml', 'robots.txt'].includes(f.name) && !f.name.startsWith('.'))
         .map((f) => join(f.parentPath, f.name))
         .sort();
       const isOcr = (f) => /[\\/]ocr[\\/]|ort-wasm|ocr\.worker/.test(f);
@@ -51,11 +51,13 @@ function offline() {
         .replace('__OCR_VERSION__', ocrVersion)
         .replace('__OCR_FILES__', ocrUrls);
       writeFileSync(join(outDir, 'sw.js'), source);
+      // 배포 직후에는 새 파일이 아직 없는 서버가 있다. 그때의 잘못된 응답이 굳지 않게 오래 보관하라고 하지 않는다.
+      // 빠른 재방문은 서비스 워커가 맡는다
       // Cloudflare Pages와 Netlify가 읽는 응답 헤더. 워커까지 같은 정책을 따르게 한다
       writeFileSync(
         join(outDir, '_headers'),
         `/*\n  Content-Security-Policy: ${CSP}; frame-ancestors 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n` +
-          '/sw.js\n  Cache-Control: no-cache\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n'
+          '/sw.js\n  Cache-Control: no-cache\n/app/*\n  Cache-Control: no-cache\n'
       );
     },
   };
@@ -70,6 +72,7 @@ export default defineConfig({
   worker: { format: 'es' },
   build: {
     target: 'es2022',
+    assetsDir: 'app',
     rollupOptions: {
       output: {
         manualChunks(id) {
