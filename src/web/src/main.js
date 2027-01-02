@@ -232,9 +232,9 @@ async function showPage(n) {
 }
 
 const PAPER = [['A4', 595, 842], ['A3', 842, 1191], ['A5', 420, 595], ['B5', 516, 729], ['Letter', 612, 792], ['Legal', 612, 1008]];
-// "Hwp 2022 12.0.0.4426" -> "Hwp 2022"
+// "Hwp 2022 12.0.0.4426" -> "Hwp 2022", "ReportLab PDF Library - (opensource)" -> "ReportLab PDF Library"
 const appName = (raw) => {
-  const name = (raw || '').replace(/[\u0000-\u001f]/g, '').replace(/\s+\d+(\.\d+){2,}.*$/, '').trim();
+  const name = (raw || '').replace(/[\u0000-\u001f]/g, '').replace(/\s+\d+(\.\d+){2,}.*$/, '').replace(/(\S)\s*[-–]?\s*\(.*$/, '$1').trim();
   return /^\(?(anonymous|unspecified|unknown)\)?$/i.test(name) ? '' : name.slice(0, 32);
 };
 async function readInfo(pdfDoc) {
@@ -1061,7 +1061,7 @@ function renderChrome() {
   el.fileName.textContent = el.fileName.title = fileName;
   el.fileFacts.textContent = [
     t('info.pages', { n: numPages }), formatBytes(rawBytes.byteLength), info.paper,
-    info.app && t('info.madeWith', { app: info.app }), t(info.tagged ? 'info.tagged' : 'info.untagged'),
+    t(info.tagged ? 'info.tagged' : 'info.untagged'), info.app && t('info.madeWith', { app: info.app }),
   ].filter(Boolean).join(', ');
   el.docLang.replaceChildren(...[...new Set([docLang, ...DOC_LANGS])].map((code) => new Option(names.of(code), code, false, code === docLang)));
   el.speakBtn.textContent = t(state.speaking ? 'listen.stop' : 'listen');
@@ -1112,7 +1112,19 @@ function renderOverlay(animate = false) {
     stops.push({ x: before || taken ? Math.max(9, n.x - 11) : edge, y });
   });
   if (stops.length) {
-    // 단을 옮겨 가는 구간은 글자를 가리지 않게 가늘게, 단을 따라 내려가는 구간은 굵게 그린다
+    // 단을 옮겨 가는 구간은 가늘게, 단을 따라 내려가는 구간은 굵게 그린다
+    // 단을 옮길 때는 글 위를 가로지르지 않고, 줄 아래로 내려와 단의 왼쪽 여백을 따라간다
+    const detour = (from, to) => {
+      const gutter = Math.max(3, to.x - 12);
+      // 가로로 지나는 높이에 글이 있으면, 그 사이에 있는 글을 모두 지나 아래로 내려간다
+      const between = reading.filter((n) => n.x < Math.max(from.x, gutter) && n.x + n.width > Math.min(from.x, gutter));
+      const hits = (y) => between.some((n) => y > n.yTop - 1 && y < n.yTop + n.height + 1);
+      const clear = hits(from.y + 13) ? Math.max(...between.map((n) => n.yTop + n.height)) + 8 : from.y + 13;
+      const below = Math.min(a.height - 4, clear);
+      const r = 5;
+      const [h, v] = [Math.sign(gutter - from.x) || 1, Math.sign(to.y - below) || 1];
+      return `M${from.x} ${from.y}V${below - r}q0 ${r} ${h * r} ${r}H${gutter - h * r}q${h * r} 0 ${h * r} ${v * r}V${to.y - v * r}q0 ${v * r} ${r} ${v * r}H${to.x}`;
+    };
     const line = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
     const isCrossing = (i) => i > 0 && (Math.abs(stops[i].x - stops[i - 1].x) > 60 || stops[i].y < stops[i - 1].y - 20);
     const base = 'fill="none" stroke-linejoin="round" stroke-linecap="round"';
@@ -1123,7 +1135,7 @@ function renderOverlay(animate = false) {
       let rail = '';
       let crossing = '';
       stops.forEach((p, i) => {
-        if (isCrossing(i)) crossing += line([stops[i - 1], p]);
+        if (isCrossing(i)) crossing += detour(stops[i - 1], p);
         rail += `${i && !isCrossing(i) ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
       });
       if (crossing) parts.push(`<path d="${crossing}" ${base} stroke="${PATH.ink}" stroke-width="1.1"/>`);
@@ -1412,6 +1424,10 @@ onClick(el.reportBtn, async () => {
   showStatus(t('report.saved'));
 });
 onClick(el.ocrBtn, () => (state.ocrRun ? endOcr() : readScannedPages()));
+onClick(el.statusClose, () => {
+  showStatus('');
+  el.dlBtn.focus();
+});
 onClick(el.privacyBtn, () => el.privacy.showModal());
 onClick(el.dlBtn, savePdf);
 onClick(el.removeDraft, async () => {

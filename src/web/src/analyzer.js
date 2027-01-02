@@ -918,7 +918,7 @@ export function analyzeLayout(pageData) {
         width: img.width,
         height: img.height,
         fontSize: 10,
-        colIdx: 0,
+        colIdx: assignCol(img.x),
         isFooter: false,
         isDetectedImage: true,
       },

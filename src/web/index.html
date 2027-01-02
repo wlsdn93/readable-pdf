@@ -32,7 +32,7 @@
     <h1><a href="./">Readable PDF</a></h1>
     <div class="file in-edit">
       <strong id="file-name" tabindex="-1"></strong>
-      <span class="facts"><span id="file-facts"></span> <select id="doc-lang" data-t-label="info.lang"></select></span>
+      <span class="facts"><span id="file-facts"></span> <label><span data-t="info.lang"></span> <select id="doc-lang"></select></label></span>
     </div>
     <div class="tools in-edit">
       <button class="text-btn" type="button" id="open-btn" data-t="open"></button>
@@ -46,7 +46,7 @@
   </header>
 
   <p class="error" id="file-error" role="alert"></p>
-  <div class="status in-edit"><span id="status" role="status"></span><button type="button" class="text-btn" id="remove-draft" data-t="draft.remove" hidden></button></div>
+  <div class="status in-edit"><span id="status" role="status"></span><button type="button" class="text-btn" id="remove-draft" data-t="draft.remove" hidden></button><button type="button" class="text-btn" id="status-close" data-t="close"></button></div>
 
   <main class="start in-start">
     <div class="sheet">
