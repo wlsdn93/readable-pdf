@@ -12,6 +12,7 @@
  */
 import * as mupdf from 'mupdf';
 import { isHeadingRole, isTableNode, normalizeHwpMathPua, openPdfJsDocument, readText } from './analyzer.js';
+import { embeddableAs, embedStandardFont } from './standard-fonts.js';
 import { splitTextRuns } from './text-runs.js';
 
 const RE_TM = /([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+Tm/;
@@ -77,11 +78,10 @@ function splitTopLevelQBlocks(streamText) {
 function readPageContentsLatin1(pageObj) {
   const cObj = pageObj.get('Contents');
   if (!cObj || cObj.isNull()) return '';
-  const dec = new TextDecoder('latin1');
   const readOne = (streamObj) => {
     const buf = streamObj.readStream();
     try {
-      return dec.decode(buf.asUint8Array());
+      return decodeLatin1(buf.asUint8Array());
     } finally {
       buf.destroy();
     }
@@ -95,6 +95,13 @@ function readPageContentsLatin1(pageObj) {
     return parts.join('\n');
   }
   return cObj.isStream() ? readOne(cObj) : '';
+}
+
+// 바이트 하나를 글자 하나로. TextDecoder('latin1')은 웹 표준에서 windows-1252라서 0x80~0x9F가 다른 값으로 바뀐다
+function decodeLatin1(bytes) {
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+  return parts.join('');
 }
 
 function encodeLatin1(str) {
@@ -327,7 +334,6 @@ const RE_BFRANGE_ENTRY = /^<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)
  */
 function normalizeToUnicodeCmapsWasm(doc) {
   const n = doc.countObjects();
-  const dec = new TextDecoder('latin1');
   for (let i = 1; i < n; i++) {
     let obj;
     try {
@@ -342,7 +348,7 @@ function normalizeToUnicodeCmapsWasm(doc) {
     const buf = toUni.readStream();
     let text = '';
     try {
-      text = dec.decode(buf.asUint8Array());
+      text = decodeLatin1(buf.asUint8Array());
     } finally {
       buf.destroy();
     }
@@ -403,7 +409,7 @@ function spellOutCmaps(pageObj, doc) {
     const buf = font.get('ToUnicode').readStream();
     let text;
     try {
-      text = new TextDecoder('latin1').decode(buf.asUint8Array());
+      text = decodeLatin1(buf.asUint8Array());
     } finally {
       buf.destroy();
     }
@@ -758,7 +764,7 @@ function linkText(free, analysis) {
   return { steps, leftovers };
 }
 
-// 글꼴이 파일 안에 있고 글자표도 있어야 그대로 두어도 어디서나 읽힌다
+// 글꼴이 파일 안에 있고 글자표도 있어야 그대로 두어도 어디서나 읽힌다. 넣어 줄 수 있는 기본 글꼴도 된다
 function hasReadableFonts(pageObj, names) {
   const fonts = pageObj.getInheritable('Resources')?.get('Font');
   if (!fonts?.isDictionary?.()) return false;
@@ -769,7 +775,7 @@ function hasReadableFonts(pageObj, names) {
     const about = (type === 'Type0' ? font.get('DescendantFonts').get(0) : font).get('FontDescriptor');
     // Type3은 글자 모양을 글꼴 자신이 품고 있다
     const embedded = type === 'Type3' || (about.isDictionary() && ['FontFile', 'FontFile2', 'FontFile3'].some((k) => !about.get(k).isNull()));
-    return embedded && font.get('ToUnicode').isStream();
+    return embedded ? font.get('ToUnicode').isStream() : Boolean(embeddableAs(font));
   });
 }
 
@@ -864,7 +870,7 @@ function planPageByRuns(bytes, pageIndex, page, analysis) {
   const moved = [split.rest, ...plan.steps.flatMap((s) => s.groups.flat()).map((b) => b.raw), ...plan.leftovers.map((b) => b.raw)];
   const movedLook = drawPage(bytes, pageIndex, moved.join('\n'));
   const canMove = looksSame(original, movedLook);
-  return { prefix: '', drawing: [split.rest], ...plan, inPlace: canMove ? null : split.tagInPlace, look: fingerprint(canMove ? movedLook : original) };
+  return { prefix: '', drawing: [split.rest], ...plan, fonts: new Set(split.runs.flatMap((r) => [...r.fonts])), inPlace: canMove ? null : split.tagInPlace, look: fingerprint(canMove ? movedLook : original) };
 }
 
 /**
@@ -1011,7 +1017,16 @@ export function compileWithMupdfWasm(origBytes, options = {}) {
     }
 
     tree.finalize(numPages, title, lang);
-    plans.forEach((p, n) => p.look && spellOutCmaps(doc.findPage(n), doc));
+    plans.forEach((p, n) => {
+      const pageObj = doc.findPage(n);
+      const used = p.fonts || new Set(p.steps.flatMap((s) => s.groups.flat()).concat(p.leftovers)
+        .flatMap((b) => [...b.raw.matchAll(/\/(\S+)\s+[\d.]+\s+Tf/g)].map((m) => m[1])));
+      for (const name of used) {
+        const font = pageObj.getInheritable('Resources')?.get('Font').get(name);
+        if (font?.isDictionary()) embedStandardFont(doc, font);
+      }
+      if (p.look) spellOutCmaps(pageObj, doc);
+    });
     if (hidden) normalizeToUnicodeCmapsWasm(doc);
     const bytes = saveDocBytes(doc);
     // 새로 짠 쪽이 저장한 파일에서도 그대로 보이는지 마지막으로 확인한다. 다르면 쓰지 않는다

@@ -354,12 +354,15 @@ test('설명이 없는 링크에는 설명을 넣고, 있는 설명은 그대로
 });
 
 // 두 단, 그림과 그림 설명 글, 글자가 큰 본문. 사용자가 알려 준 문제들을 한 쪽에 모았다
-async function twoColumnsWithFigure() {
+async function twoColumnsWithFigure({ extra = '', change = () => {} } = {}) {
   const doc = new mupdf.PDFDocument();
   const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, 40, 24], false);
   pix.clear(120);
+  const font = doc.addSimpleFont(new mupdf.Font('Helvetica'), 'Latin');
+  font.put('Encoding', doc.newName('WinAnsiEncoding'));
+  change(font, doc);
   const resources = doc.addObject({
-    Font: { F1: doc.addSimpleFont(new mupdf.Font('Helvetica')) },
+    Font: { F1: font },
     XObject: { Im0: doc.addImage(new mupdf.Image(pix)) },
   });
   const ops = [];
@@ -372,7 +375,7 @@ async function twoColumnsWithFigure() {
   show('Figure 1. The north gate', 56, 535, 10);
   show('After lunch we walk back by the river.', 56, 510);
   right.forEach((s, i) => show(s, 370, 740 - i * 15));
-  doc.insertPage(-1, doc.addPage([0, 0, 595, 842], 0, resources, ops.join('\n')));
+  doc.insertPage(-1, doc.addPage([0, 0, 595, 842], 0, resources, [...ops, extra].join('\n')));
   const bytes = doc.saveToBuffer('').asUint8Array().slice();
   return { bytes, analyses: await analyze(bytes), left, right };
 }
@@ -388,11 +391,12 @@ test('본문이 커도 제목으로 보지 않고, 그림은 그 설명 글 앞�
 });
 
 test('그림으로 저장해도 줄 끝의 글자가 종이 밖으로 밀려나지 않는다', async () => {
-  const { bytes, analyses, left, right } = await twoColumnsWithFigure();
+  const { bytes, analyses, left, right } = await twoColumnsWithFigure({ extra: '/Span BMC EMC' });
   // 한글 설명이 섞이면 영문자도 한글 글꼴로 쓴다
   for (const alt of ['', '북문 사진']) {
     for (const n of analyses[0].cleanLogical) if (n.role === 'Figure') n.alt = alt;
     const saved = compileWithMupdfWasm(bytes, { title: 't', lang: 'en', analyses });
+    assert.equal(saved.mode, 'dual-layer-cjk');
     const text = mupdf.Document.openDocument(saved.bytes, 'application/pdf').loadPage(0).toStructuredText().asText().replace(/\s/g, '');
     for (const s of [...left, ...right]) assert.ok(text.includes(s.replace(/\s/g, '')), `${saved.mode} ${alt}: ${s}`);
   }
@@ -411,7 +415,10 @@ test('그림이 여러 단에 걸치거나 설명 글과 겹쳐도 설명 글 �
   const near = (list, a, b) => assert.equal(list.indexOf(b), list.indexOf(a) + 1, `${a} > ${b}: ${list.join(' / ')}`);
   const caption = (yPdf, str = 'Figure 1. A picture', x = 55) => line(str, x, yPdf, 100);
 
-  near(read({ x: 50, yPdf: 430, width: 495, height: 160 }, [caption(416)]), '[50]', 'Figure 1. A picture'); // 두 단에 걸친 그림
+  // 두 단 아래에 걸친 그림은 두 단을 다 읽은 뒤에
+  assert.deepEqual(read({ x: 50, yPdf: 430, width: 495, height: 160 }, [caption(416)]).slice(-3), ['Right column line 6 of the text', '[50]', 'Figure 1. A picture']);
+  // 두 단 사이 높이에 걸친 그림은 설명 글 옆에
+  near(read({ x: 50, yPdf: 655, width: 400, height: 40 }, [caption(648)]), '[50]', 'Figure 1. A picture');
   near(read({ x: 50, yPdf: 430, width: 220, height: 140 }, [caption(435)]), '[50]', 'Figure 1. A picture'); // 그림 안쪽 아래
   near(read({ x: 50, yPdf: 430, width: 220, height: 140 }, [caption(576, '그림 1. 약도')]), '그림 1. 약도', '[50]'); // 그림 위
   const two = read([{ x: 50, yPdf: 450, width: 200, height: 100 }, { x: 52, yPdf: 300, width: 200, height: 100 }], [caption(436), caption(286, 'Figure 2. Another')]);
@@ -420,4 +427,57 @@ test('그림이 여러 단에 걸치거나 설명 글과 겹쳐도 설명 글 �
   near(read({ x: 180, yPdf: 430, width: 300, height: 160 }, [caption(416)]), '[180]', 'Figure 1. A picture'); // 옆으로 어긋난 설명 글
   // 본문에서 그림을 언급한 것은 설명 글이 아니다
   assert.equal(read({ x: 50, yPdf: 430, width: 495, height: 160 }, [caption(416, 'See Figure 1 for the map')]).at(-1), '[50]');
+});
+
+test('글꼴이 빠진 Helvetica 문서는 같은 폭의 글꼴을 넣어 글자 그대로 저장한다', async () => {
+  const { bytes, analyses, left, right } = await twoColumnsWithFigure();
+  const saved = compileWithMupdfWasm(bytes, { title: 't', lang: 'en', analyses });
+  assert.equal(saved.mode, 'pure-vector');
+  const doc = mupdf.PDFDocument.openDocument(saved.bytes, 'application/pdf');
+  const font = doc.loadPage(0).getObject().get('Resources').get('Font').get('F1');
+  assert.ok(font.get('FontDescriptor').get('FontFile3').isStream() && font.get('ToUnicode').isStream());
+  const text = await readByTags(saved.bytes);
+  for (const s of [...left, ...right]) assert.ok(text.includes(s.replace(/\s/g, '')), s);
+  const after = render(saved.bytes)[0];
+  assert.ok(render(bytes)[0].every((v, i) => Math.abs(v - after[i]) <= 1));
+});
+
+test('글자 번호나 폭이 다를 수 있는 글꼴은 바꾸어 넣지 않는다', async () => {
+  const changes = {
+    encoding: (font, doc) => font.put('Encoding', doc.newName('MacRomanEncoding')),
+    name: (font, doc) => font.put('BaseFont', doc.newName('Garamond')),
+    widths: (font, doc) => {
+      font.put('FirstChar', doc.newInteger(65));
+      font.put('LastChar', doc.newInteger(66));
+      font.put('Widths', [700, 700]);
+    },
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    const { bytes, analyses } = await twoColumnsWithFigure({ change });
+    assert.equal(compileWithMupdfWasm(bytes, { title: 't', lang: 'en', analyses }).mode, 'dual-layer-cjk', what);
+  }
+});
+
+test('기본 글꼴의 특수문자도 그대로 그리고 읽는다', async () => {
+  // \\177은 비어 있는 번호다. ReportLab은 가운뎃점을 이렇게 적는다. 마지막 줄은 바이트를 그대로 적었다
+  const body = ['Menu for the week', 'Caf\\351 costs \\2003.50 \\223today\\224', '\\177 Bring a cup \\226 any size', 'Raw \u0080 and \u0095 and \u0093quotes\u0094'];
+  for (const name of ['Helvetica', 'Times-Italic', 'Courier-Bold']) {
+    for (const inBlocks of [false, true]) {
+      const doc = new mupdf.PDFDocument();
+      const font = doc.addSimpleFont(new mupdf.Font(name), 'Latin');
+      font.put('Encoding', doc.newName('WinAnsiEncoding'));
+      // q로 나뉜 줄은 조각내지 않고 저장하는 경로를 탄다
+      const ops = body.map((s, i) => `BT\n/F1 11 Tf\n1 0 0 1 60 ${740 - i * 20} Tm\n(${s}) Tj\nET`).map((s) => (inBlocks ? `q\n${s}\nQ` : s)).join('\n');
+      const contents = doc.addStream(Buffer.from(ops, 'latin1'), doc.newDictionary());
+      const page = doc.addPage([0, 0, 595, 842], 0, doc.addObject({ Font: { F1: font } }), '');
+      page.resolve().put('Contents', contents);
+      doc.insertPage(-1, page);
+      const bytes = doc.saveToBuffer('').asUint8Array().slice();
+      const saved = compileWithMupdfWasm(bytes, { title: 't', lang: 'en', analyses: await analyze(bytes) });
+      assert.equal(saved.mode, 'pure-vector', name);
+      const after = render(saved.bytes)[0];
+      assert.ok(render(bytes)[0].every((v, i) => Math.abs(v - after[i]) <= 1), `${name} ${inBlocks}`);
+      assert.deepEqual((await readByTags(saved.bytes)).slice(1), ['Cafécosts€3.50“today”', '•Bringacup–anysize', 'Raw€and•and“quotes”'], `${name} ${inBlocks}`);
+    }
+  }
 });

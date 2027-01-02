@@ -883,6 +883,13 @@ export function analyzeLayout(pageData) {
     if (caption) {
       captioned.add(caption);
       cleanLogical.splice(cleanLogical.indexOf(figure), 1);
+      // 모든 단의 글 아래에 걸쳐 있으면 단을 다 읽은 뒤에 그림과 설명 글을 읽는다
+      const nextX = Math.min(Infinity, ...nonFooter.filter((i) => i.colIdx > assignCol(figure.x)).map((i) => i.x));
+      if (right > nextX + 6 && lines.every((n) => n === caption || n.isDetectedImage || captioned.has(n) || n.yPdf >= top)) {
+        cleanLogical.splice(cleanLogical.indexOf(caption), 1);
+        cleanLogical.push(...(caption.yPdf >= top ? [caption, figure] : [figure, caption]));
+        return;
+      }
       cleanLogical.splice(cleanLogical.indexOf(caption) + (caption.yPdf >= top ? 1 : 0), 0, figure);
       return;
     }
