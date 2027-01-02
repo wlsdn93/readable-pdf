@@ -86,6 +86,23 @@ export function spokenText(node, lang) {
 const synth = window.speechSynthesis;
 export const stopSpeech = () => synth?.cancel();
 
+// macOS에 들어 있는 장난용 음성과 기계음에 가까운 Eloquence 음성. 목록 앞쪽에 있어서 그냥 고르면 이것이 잡힌다
+const ODD_VOICES = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Fred|Good News|Jester|Junior|Kathy|Organ|Ralph|Superstar|Trinoids|Whisper|Wobble|Zarvox|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)(?= \(|$)/;
+
+// 자연스러운 음성을 먼저 고르고, 그런 음성이 없을 때만 나머지를 쓴다
+export function pickVoice(voices, lang) {
+  const want = lang.toLowerCase();
+  const score = (v) =>
+    (ODD_VOICES.test(v.name) ? 0 : 16) +
+    (v.lang.toLowerCase().replace('_', '-').startsWith(want) ? 8 : 0) +
+    (v.default ? 4 : 0) +
+    (/^Samantha\b/.test(v.name) ? 2 : 0) +
+    (/^en[-_]US/i.test(v.lang) ? 1 : 0);
+  return voices
+    .filter((v) => v.localService && v.lang.toLowerCase().startsWith(want.slice(0, 2)))
+    .reduce((best, v) => (!best || score(v) > score(best) ? v : best), null);
+}
+
 // 이 컴퓨터에 설치된 음성만 쓴다. 브라우저가 주는 온라인 음성은 읽을 글을 그 회사 서버로 보낸다.
 export async function localVoice(lang) {
   if (!synth) return null;
@@ -95,8 +112,7 @@ export async function localVoice(lang) {
       setTimeout(resolve, 1000);
     });
   }
-  const own = synth.getVoices().filter((v) => v.localService && v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-  return own.find((v) => v.default) || own[0] || null;
+  return pickVoice(synth.getVoices(), lang);
 }
 
 export function speak(text, voice, { onend, onerror } = {}) {
