@@ -37,7 +37,8 @@ function offline() {
       const isOcr = (f) => /[\\/]ocr[\\/]|ort-wasm|ocr\.worker/.test(f);
       const describe = (list) => {
         const hash = createHash('sha256');
-        list.forEach((f) => hash.update(f).update(readFileSync(f)));
+        // 빌드한 컴퓨터가 달라도 내용이 같으면 같은 버전이 되게 상대 경로를 쓴다
+        list.forEach((f) => hash.update(relative(outDir, f).split(sep).join('/')).update(readFileSync(f)));
         const urls = list.map((f) => `./${relative(outDir, f).split(sep).map(encodeURIComponent).join('/')}`)
           // 많은 호스팅이 /index.html을 /로 돌려보낸다. 돌려보낸 응답은 오프라인에서 쓸 수 없다
           .map((url) => (url === './index.html' ? './' : url));
